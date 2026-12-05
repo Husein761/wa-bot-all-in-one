@@ -5,10 +5,11 @@ const qrcode = require('qrcode-terminal');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const https = require('https');
 
 const { kirimPesanAman } = require('./opsi1_pesan');
 const { prosesStiker } = require('./opsi2_stiker');
-const { loadG, getG, updG, prosesGrup, prosesMemberGrup, prosesPesanDihapus } = require("./opsi3_grup");
+const { loadG, getG, updG, prosesGrup, prosesMemberGrup, prosesPesanDihapus } = require('./opsi3_grup');
 const { getSystemStatus, getPublicIP, getWikipedia, getCuaca, hitungMatematika, prosesJarvis } = require('./opsi4_jarvis');
 
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -18,6 +19,7 @@ const SESSIONS_DIR = path.join(os.homedir(), 'wa-sesi-pribadi');
 if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true });
 
 let sock = null;
+let apiConfig = null;
 let akunAktif = null;
 let statusBot = 'Menghubungkan di latar belakang...';
 let menuSudahJalan = false;
@@ -26,6 +28,40 @@ let nomorPairing = null;
 let sudahMintaKode = false;
 let sedangGantiAkun = false;
 let perluLoginBaru = false;
+
+function kirimViaCloudAPI(phoneId, token, target, teks) {
+  return new Promise((resolve, reject) => {
+    const nomorTujuan = target.replace(/[^0-9]/g, '');
+    const payload = JSON.stringify({
+      messaging_product: 'whatsapp',
+      to: nomorTujuan,
+      type: 'text',
+      text: { body: teks }
+    });
+
+    const req = https.request({
+      hostname: 'https://facebook.com',
+      path: '/v21.0/' + phoneId + '/messages',
+      method: 'POST',
+      headers: {
+        'Authorization': 'Bearer ' + token,
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(payload)
+      }
+    }, (res) => {
+      let data = '';
+      res.on('data', (c) => (data += c));
+      res.on('end', () => {
+        if (res.statusCode >= 200 && res.statusCode < 300) resolve(JSON.parse(data));
+        else reject(new Error('HTTP ' + res.statusCode + ': ' + data));
+      });
+    });
+
+    req.on('error', reject);
+    req.write(payload);
+    req.end();
+  });
+}
 
 function cetakHeader() {
   console.log('\n====================================================');
@@ -69,7 +105,21 @@ async function menuOpsi1() {
   const target = await tanya('Nomor Tujuan (628xxx) / ID Grup : ');
   const pesan = await tanya('Isi Pesan                       : ');
   const jml = parseInt(await tanya('Jumlah Kirim (default 1)        : '), 10) || 1;
-  if (target && pesan && sock) {
+  if (!target || !pesan) return;
+
+  if (apiConfig) {
+    console.log('⏳ Mengirim via WhatsApp Cloud API...');
+    for (let i = 1; i <= jml; i++) {
+      try {
+        await kirimViaCloudAPI(apiConfig.phoneId, apiConfig.token, target.trim(), pesan.trim());
+        console.log('[CLOUD API] (' + i + '/' + jml + ') Terkirim ke ' + target.trim());
+      } catch (e) {
+        console.log('❌ Gagal kirim API:', e.message);
+      }
+      if (i < jml) await new Promise(r => setTimeout(r, 3000));
+    }
+    console.log('✅ Selesai!');
+  } else if (sock) {
     console.log('⏳ Mengirim...');
     await kirimPesanAman(sock, target.trim(), pesan.trim(), jml, console.log);
     console.log('✅ Selesai!');
@@ -83,6 +133,7 @@ async function menuOpsi2() {
 }
 
 async function menuOpsi3() {
+  if (apiConfig) return console.log('\nℹ️ Fitur manajemen grup otomatis khusus untuk login mode QR / Pairing Code.');
   if (!statusBot.includes('ONLINE')) return console.log('\n⚠️ Tunggu sampai status ONLINE (pilih [6] untuk cek status).');
   console.log('\n--- [OPSI 3: MANAJEMEN GRUP CUSTOM] ---');
   console.log('⏳ Mengambil daftar grup...');
@@ -132,7 +183,6 @@ async function menuOpsi4Jarvis() {
   console.log(' [5] Kalkulator Cepat');
   console.log(' [6] Buat QR Code di Terminal');
   console.log(' [0] Kembali');
-  console.log(' (Perintah Chat WA: !sysinfo, !ip, !wiki, !cuaca, !hitung, !qr, !joke)');
 
   const sub = (await tanya('Pilih sub-menu Jarvis [0-6]: ')).trim();
   if (sub === '1') console.log('\n' + getSystemStatus());
@@ -165,6 +215,7 @@ async function menuOpsi5GantiAkun() {
   metodeLogin = null;
   nomorPairing = null;
   sudahMintaKode = false;
+  apiConfig = null;
   statusBot = 'Menghubungkan...';
 
   if (sock) {
@@ -189,58 +240,67 @@ async function loopMenu() {
     else if (pilihan === '4') await menuOpsi4Jarvis();
     else if (pilihan === '5') {
       await menuOpsi5GantiAkun();
-      break;
-    } else if (pilihan === '6') continue;
-    else if (pilihan === '0') process.exit(0);
-  }
+
+break;
+} else if (pilihan === '6') continue;
+else if (pilihan === '0') process.exit(0);
 }
-
+}
 async function start() {
-  if (!akunAktif) akunAktif = await pilihAtauBuatAkun();
-
-  const sessionPath = path.join(SESSIONS_DIR, akunAktif);
-  const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
-  perluLoginBaru = !state.creds.registered;
-
-  if (perluLoginBaru && !metodeLogin) {
-    console.log('\n====================================================');
-    console.log('   🔐 TAUTKAN AKUN BARU: ' + akunAktif.toUpperCase());
-    console.log('====================================================');
-    console.log(' [1] Scan QR Code');
-    console.log(' [2] Pairing Code (Nomor HP)');
-    console.log('====================================================');
-    metodeLogin = (await tanya('Pilih metode [1 atau 2]: ')).trim();
-
-    if (metodeLogin === '2') {
-      const inputNo = await tanya('Masukkan Nomor WA Bot (awalan 62, contoh 628123456789): ');
-      nomorPairing = inputNo.replace(/[^0-9]/g, '');
-    } else {
-      metodeLogin = '1';
-    }
-  }
-
-  sock = makeWASocket({
-    auth: state,
-    logger: pino({ level: 'silent' }),
-    browser: Browsers.ubuntu('Chrome'),
-    printQRInTerminal: false,
-    syncFullHistory: false,
-    markOnlineOnConnect: false,
-    connectTimeoutMs: 20000
-  });
-
-  sock.ev.on('creds.update', saveCreds);
-
-  if (!perluLoginBaru) {
-    loopMenu();
-  }
-
-  sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
-    if (sedangGantiAkun) return;
-
-    if (qr && perluLoginBaru) {
-      if (metodeLogin === '1') {
-
+if (!akunAktif) akunAktif = await pilihAtauBuatAkun();
+const sessionPath = path.join(SESSIONS_DIR, akunAktif);
+if (!fs.existsSync(sessionPath)) fs.mkdirSync(sessionPath, { recursive: true });
+const apiConfigPath = path.join(sessionPath, 'api_config.json');
+if (fs.existsSync(apiConfigPath)) {
+apiConfig = JSON.parse(fs.readFileSync(apiConfigPath, 'utf8'));
+statusBot = 'ONLINE (WhatsApp Cloud API) ✅';
+loopMenu();
+return;
+}
+const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
+perluLoginBaru = !state.creds.registered;
+if (perluLoginBaru && !metodeLogin) {
+console.log('\n====================================================');
+console.log('   🔐 TAUTKAN AKUN BARU: ' + akunAktif.toUpperCase());
+console.log('====================================================');
+console.log(' [1] Scan QR Code');
+console.log(' [2] Pairing Code (Nomor HP)');
+console.log(' [3] WhatsApp Business Cloud API (Token & Phone ID)');
+console.log('====================================================');
+metodeLogin = (await tanya('Pilih metode [1, 2, atau 3]: ')).trim();
+if (metodeLogin === '3') {
+const phoneId = (await tanya('Masukkan Phone Number ID (dari Meta Developer) : ')).trim();
+const token = (await tanya('Masukkan Access Token WhatsApp API              : ')).trim();
+apiConfig = { phoneId, token };
+fs.writeFileSync(apiConfigPath, JSON.stringify(apiConfig, null, 2));
+statusBot = 'ONLINE (WhatsApp Cloud API) ✅';
+console.log('\n✅ Kredensial WhatsApp Cloud API berhasil disimpan!');
+loopMenu();
+return;
+} else if (metodeLogin === '2') {
+const inputNo = await tanya('Masukkan Nomor WA Bot (awalan 62, contoh 628123456789): ');
+nomorPairing = inputNo.replace(/[^0-9]/g, '');
+} else {
+metodeLogin = '1';
+}
+}
+sock = makeWASocket({
+auth: state,
+logger: pino({ level: 'silent' }),
+browser: Browsers.ubuntu('Chrome'),
+printQRInTerminal: false,
+syncFullHistory: false,
+markOnlineOnConnect: false,
+connectTimeoutMs: 20000
+});
+sock.ev.on('creds.update', saveCreds);
+if (!perluLoginBaru) {
+loopMenu();
+}
+sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+if (sedangGantiAkun) return;
+if (qr && perluLoginBaru) {
+if (metodeLogin === '1') {
 console.log('\n📷 Scan QR Code untuk akun [' + akunAktif + ']:\n');
 qrcode.generate(qr, { small: true });
 } else if (metodeLogin === '2' && nomorPairing && !sudahMintaKode) {
@@ -274,7 +334,7 @@ loopMenu();
 }
 });
 sock.ev.on('group-participants.update', (u) => prosesMemberGrup(sock, u));
-  sock.ev.on("messages.update", (u) => prosesPesanDihapus(sock, u));
+sock.ev.on('messages.update', (u) => prosesPesanDihapus(sock, u));
 sock.ev.on('messages.upsert', async ({ messages }) => {
 for (const m of messages) {
 if (!m.message || m.key.fromMe) continue;
