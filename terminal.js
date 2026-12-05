@@ -12,7 +12,7 @@ const { loadG, getG, updG, prosesGrup, prosesMemberGrup } = require('./opsi3_gru
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 const tanya = (q) => new Promise((res) => rl.question(q, res));
 
-const SESSIONS_DIR = path.join(__dirname, 'sessions');
+const SESSIONS_DIR = require("path").join(require("os").homedir(), "wa-sesi-pribadi");
 if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true });
 
 let sock = null;
