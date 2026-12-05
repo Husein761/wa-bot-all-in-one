@@ -1,6 +1,6 @@
 node_modules/
-sessions/
+sessions/*
+!sessions/.gitkeep
 auth_info/
 temp/
 groups_config.json
-*.session
