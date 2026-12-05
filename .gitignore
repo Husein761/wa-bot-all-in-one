@@ -1,0 +1,6 @@
+node_modules/
+sessions/
+auth_info/
+temp/
+groups_config.json
+*.session
