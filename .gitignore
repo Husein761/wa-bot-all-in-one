@@ -2,6 +2,7 @@ node_modules/
 package-lock.json
 sessions/*
 !sessions/.gitkeep
+sesi_wa/
 auth_info/
 temp/
 groups_config.json
