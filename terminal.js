@@ -4,15 +4,17 @@ const readline = require('readline');
 const qrcode = require('qrcode-terminal');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const { kirimPesanAman } = require('./opsi1_pesan');
 const { prosesStiker } = require('./opsi2_stiker');
 const { loadG, getG, updG, prosesGrup, prosesMemberGrup } = require('./opsi3_grup');
+const { getSystemStatus, getPublicIP, getWikipedia, getCuaca, hitungMatematika, prosesJarvis } = require('./opsi4_jarvis');
 
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 const tanya = (q) => new Promise((res) => rl.question(q, res));
 
-const SESSIONS_DIR = require("path").join(require("os").homedir(), "wa-sesi-pribadi");
+const SESSIONS_DIR = path.join(os.homedir(), 'wa-sesi-pribadi');
 if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true });
 
 let sock = null;
@@ -27,16 +29,17 @@ let perluLoginBaru = false;
 
 function cetakHeader() {
   console.log('\n====================================================');
-  console.log('       🤖 WA BOT TERMINAL - MULTI AKUN (JSON)       ');
+  console.log('       🤖 WA BOT TERMINAL - ALL-IN-ONE (JSON)       ');
   console.log('====================================================');
-  console.log(` Akun Aktif     : ${akunAktif || '-'}`);
-  console.log(` Status Koneksi : ${statusBot}`);
+  console.log(' Akun Aktif     : ' + (akunAktif || '-'));
+  console.log(' Status Koneksi : ' + statusBot);
   console.log('----------------------------------------------------');
   console.log(' [1] Opsi 1 : Kirim Pesan Berantai (Anti-Banned)');
   console.log(' [2] Opsi 2 : Info & Status Stiker (!s & !a)');
   console.log(' [3] Opsi 3 : Manajemen Grup Custom (Per-Grup)');
-  console.log(' [4] Opsi 4 : Ganti / Tambah Akun WhatsApp');
-  console.log(' [5] Refresh Status Koneksi');
+  console.log(' [4] Opsi 4 : J.A.R.V.I.S Assistant & Tools (No Key)');
+  console.log(' [5] Opsi 5 : Ganti / Tambah Akun WhatsApp');
+  console.log(' [6] Refresh Status Koneksi');
   console.log(' [0] Keluar');
   console.log('====================================================');
 }
@@ -49,7 +52,7 @@ async function pilihAtauBuatAkun() {
   console.log('         👥 PILIH ATAU TAMBAH AKUN WHATSAPP         ');
   console.log('====================================================');
   daftarAkun.forEach((nama, i) => {
-    console.log(` [${i + 1}] ${nama}${nama === akunAktif ? ' (Aktif)' : ''}`);
+    console.log(' [' + (i + 1) + '] ' + nama + (nama === akunAktif ? ' (Aktif)' : ''));
   });
   console.log(' [+] Ketik NAMA BARU untuk menambah akun baru');
   console.log('====================================================');
@@ -57,11 +60,11 @@ async function pilihAtauBuatAkun() {
   const input = (await tanya('Pilih nomor akun atau ketik nama baru: ')).trim();
   const idx = parseInt(input, 10);
   if (!isNaN(idx) && idx >= 1 && idx <= daftarAkun.length) return daftarAkun[idx - 1];
-  return input.replace(/[^a-zA-Z0-9_-]/g, '_') || `akun_${Date.now()}`;
+  return input.replace(/[^a-zA-Z0-9_-]/g, '_') || 'akun_' + Date.now();
 }
 
 async function menuOpsi1() {
-  if (!statusBot.includes('ONLINE')) return console.log('\n⚠️ Tunggu sampai status ONLINE (pilih [5] untuk cek status).');
+  if (!statusBot.includes('ONLINE')) return console.log('\n⚠️ Tunggu sampai status ONLINE (pilih [6] untuk cek status).');
   console.log('\n--- [OPSI 1: KIRIM PESAN AMAN] ---');
   const target = await tanya('Nomor Tujuan (628xxx) / ID Grup : ');
   const pesan = await tanya('Isi Pesan                       : ');
@@ -80,7 +83,7 @@ async function menuOpsi2() {
 }
 
 async function menuOpsi3() {
-  if (!statusBot.includes('ONLINE')) return console.log('\n⚠️ Tunggu sampai status ONLINE (pilih [5] untuk cek status).');
+  if (!statusBot.includes('ONLINE')) return console.log('\n⚠️ Tunggu sampai status ONLINE (pilih [6] untuk cek status).');
   console.log('\n--- [OPSI 3: MANAJEMEN GRUP CUSTOM] ---');
   console.log('⏳ Mengambil daftar grup...');
   const gs = await Promise.race([
@@ -93,20 +96,20 @@ async function menuOpsi3() {
   if (!daftar.length) return console.log('Belum ada grup terdeteksi.');
 
   daftar.forEach((g, idx) => {
-    console.log(` [${idx + 1}] ${g.group_name} | Aktif:${g.is_allowed ? 'YA' : 'TIDAK'} | Link:${g.anti_link ? 'ON' : 'OFF'} | Fwd:${g.anti_forward ? 'ON' : 'OFF'} | Virtex:${g.anti_virtex ? 'ON' : 'OFF'} | MaxWarn:${g.max_warns}`);
+    console.log(' [' + (idx + 1) + '] ' + g.group_name + ' | Aktif:' + (g.is_allowed ? 'YA' : 'TIDAK') + ' | Link:' + (g.anti_link ? 'ON' : 'OFF') + ' | Fwd:' + (g.anti_forward ? 'ON' : 'OFF') + ' | Virtex:' + (g.anti_virtex ? 'ON' : 'OFF') + ' | MaxWarn:' + g.max_warns);
   });
 
   const pilih = parseInt(await tanya('\nPilih nomor grup (0 batal): '), 10);
   if (!pilih || pilih < 1 || pilih > daftar.length) return;
 
   const g = daftar[pilih - 1];
-  const aktif = (await tanya(`Aktifkan Bot? (y/n) [${g.is_allowed ? 'y' : 'n'}]: `)).toLowerCase();
-  const link = (await tanya(`Anti-Link? (y/n) [${g.anti_link ? 'y' : 'n'}]: `)).toLowerCase();
-  const fwd = (await tanya(`Anti-Forward? (y/n) [${g.anti_forward ? 'y' : 'n'}]: `)).toLowerCase();
-  const vtx = (await tanya(`Anti-Virtex? (y/n) [${g.anti_virtex ? 'y' : 'n'}]: `)).toLowerCase();
-  const warn = await tanya(`Max Warn [${g.max_warns}]: `);
-  const bad = await tanya(`Badwords [${g.badwords || '-'}]: `);
-  const wel = await tanya(`Welcome [${g.welcome_msg}]: `);
+  const aktif = (await tanya('Aktifkan Bot? (y/n) [' + (g.is_allowed ? 'y' : 'n') + ']: ')).toLowerCase();
+  const link = (await tanya('Anti-Link? (y/n) [' + (g.anti_link ? 'y' : 'n') + ']: ')).toLowerCase();
+  const fwd = (await tanya('Anti-Forward? (y/n) [' + (g.anti_forward ? 'y' : 'n') + ']: ')).toLowerCase();
+  const vtx = (await tanya('Anti-Virtex? (y/n) [' + (g.anti_virtex ? 'y' : 'n') + ']: ')).toLowerCase();
+  const warn = await tanya('Max Warn [' + g.max_warns + ']: ');
+  const bad = await tanya('Badwords [' + (g.badwords || '-') + ']: ');
+  const wel = await tanya('Welcome [' + g.welcome_msg + ']: ');
 
   updG(g.group_jid, {
     is_allowed: aktif ? aktif === 'y' : g.is_allowed,
@@ -120,11 +123,43 @@ async function menuOpsi3() {
   console.log('✅ Pengaturan grup tersimpan!');
 }
 
-async function menuOpsi4() {
-  const akunTujuan = await pilihAtauBuatAkun();
-  if (akunTujuan === akunAktif) return console.log(`ℹ️ Akun "${akunTujuan}" sudah aktif.`);
+async function menuOpsi4Jarvis() {
+  console.log('\n--- [OPSI 4: J.A.R.V.I.S ASSISTANT & TOOLS] ---');
+  console.log(' [1] Cek Kondisi Sistem (CPU, RAM, Uptime)');
+  console.log(' [2] Cek Alamat IP Publik');
+  console.log(' [3] Pencarian Wikipedia');
+  console.log(' [4] Cek Cuaca Kota');
+  console.log(' [5] Kalkulator Cepat');
+  console.log(' [6] Buat QR Code di Terminal');
+  console.log(' [0] Kembali');
+  console.log(' (Perintah Chat WA: !sysinfo, !ip, !wiki, !cuaca, !hitung, !qr, !joke)');
 
-  console.log(`\n🔄 Beralih ke akun "${akunTujuan}"...`);
+  const sub = (await tanya('Pilih sub-menu Jarvis [0-6]: ')).trim();
+  if (sub === '1') console.log('\n' + getSystemStatus());
+  else if (sub === '2') console.log('\n' + (await getPublicIP()));
+  else if (sub === '3') {
+    const q = await tanya('Kata kunci Wikipedia: ');
+    if (q) console.log('\n' + (await getWikipedia(q)));
+  } else if (sub === '4') {
+    const k = await tanya('Nama Kota: ');
+    if (k) console.log('\n' + (await getCuaca(k)));
+  } else if (sub === '5') {
+    const r = await tanya('Rumus (contoh 25 * 4 + 10): ');
+    if (r) console.log('\n' + hitungMatematika(r));
+  } else if (sub === '6') {
+    const t = await tanya('Teks atau Link untuk QR Code: ');
+    if (t) {
+      console.log('');
+      qrcode.generate(t, { small: true });
+    }
+  }
+}
+
+async function menuOpsi5GantiAkun() {
+  const akunTujuan = await pilihAtauBuatAkun();
+  if (akunTujuan === akunAktif) return console.log('ℹ️ Akun "' + akunTujuan + '" sudah aktif.');
+
+  console.log('\n🔄 Beralih ke akun "' + akunTujuan + '"...');
   sedangGantiAkun = true;
   menuSudahJalan = false;
   metodeLogin = null;
@@ -147,16 +182,16 @@ async function loopMenu() {
   menuSudahJalan = true;
   while (menuSudahJalan) {
     cetakHeader();
-    const pilihan = (await tanya('Pilih menu [0-5]: ')).trim();
+    const pilihan = (await tanya('Pilih menu [0-6]: ')).trim();
     if (pilihan === '1') await menuOpsi1();
     else if (pilihan === '2') await menuOpsi2();
     else if (pilihan === '3') await menuOpsi3();
-    else if (pilihan === '4') {
-      await menuOpsi4();
+    else if (pilihan === '4') await menuOpsi4Jarvis();
+    else if (pilihan === '5') {
+      await menuOpsi5GantiAkun();
       break;
-    } else if (pilihan === '5') {
-      continue;
-    } else if (pilihan === '0') process.exit(0);
+    } else if (pilihan === '6') continue;
+    else if (pilihan === '0') process.exit(0);
   }
 }
 
@@ -169,7 +204,7 @@ async function start() {
 
   if (perluLoginBaru && !metodeLogin) {
     console.log('\n====================================================');
-    console.log(`   🔐 TAUTKAN AKUN BARU: ${akunAktif.toUpperCase()}`);
+    console.log('   🔐 TAUTKAN AKUN BARU: ' + akunAktif.toUpperCase());
     console.log('====================================================');
     console.log(' [1] Scan QR Code');
     console.log(' [2] Pairing Code (Nomor HP)');
@@ -196,7 +231,6 @@ async function start() {
 
   sock.ev.on('creds.update', saveCreds);
 
-  // Jika sudah pernah login, langsung buka menu tanpa menunggu status open
   if (!perluLoginBaru) {
     loopMenu();
   }
@@ -206,47 +240,46 @@ async function start() {
 
     if (qr && perluLoginBaru) {
       if (metodeLogin === '1') {
-        console.log(`\n📷 Scan QR Code untuk akun [${akunAktif}]:\n`);
-        qrcode.generate(qr, { small: true });
-      } else if (metodeLogin === '2' && nomorPairing && !sudahMintaKode) {
-        sudahMintaKode = true;
-        setTimeout(async () => {
-          try {
-            const code = await sock.requestPairingCode(nomorPairing);
-            const formatted = code?.match(/.{1,4}/g)?.join('-') || code;
-            console.log('\n====================================================');
-            console.log(` 🔑 KODE PAIRING (${akunAktif}) : ${formatted}`);
-            console.log('====================================================\n');
-          } catch (err) {
-            console.log('❌ Gagal meminta kode pairing:', err.message);
-            sudahMintaKode = false;
-          }
-        }, 1500);
-      }
-    }
 
-    if (connection === 'close') {
-      if (sedangGantiAkun) return;
-      statusBot = 'Terputus (Menyambung ulang...)';
-      sudahMintaKode = false;
-      if (lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut) start();
-    } else if (connection === 'open') {
-      statusBot = 'ONLINE ✅';
-      if (perluLoginBaru) {
-        perluLoginBaru = false;
-        console.log(`\n✅ Berhasil terhubung dengan akun [${akunAktif}]!`);
-        loopMenu();
-      }
-    }
-  });
-
-  sock.ev.on('group-participants.update', (u) => prosesMemberGrup(sock, u));
-  sock.ev.on('messages.upsert', async ({ messages }) => {
-    for (const m of messages) {
-      if (!m.message || m.key.fromMe) continue;
-      if (await prosesGrup(sock, m, () => {})) continue;
-
+console.log('\n📷 Scan QR Code untuk akun [' + akunAktif + ']:\n');
+qrcode.generate(qr, { small: true });
+} else if (metodeLogin === '2' && nomorPairing && !sudahMintaKode) {
+sudahMintaKode = true;
+setTimeout(async () => {
+try {
+const code = await sock.requestPairingCode(nomorPairing);
+const formatted = code?.match(/.{1,4}/g)?.join('-') || code;
+console.log('\n====================================================');
+console.log(' 🔑 KODE PAIRING (' + akunAktif + ') : ' + formatted);
+console.log('====================================================\n');
+} catch (err) {
+console.log('❌ Gagal meminta kode pairing:', err.message);
+sudahMintaKode = false;
+}
+}, 1500);
+}
+}
+if (connection === 'close') {
+if (sedangGantiAkun) return;
+statusBot = 'Terputus (Menyambung ulang...)';
+sudahMintaKode = false;
+if (lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut) start();
+} else if (connection === 'open') {
+statusBot = 'ONLINE ✅';
+if (perluLoginBaru) {
+perluLoginBaru = false;
+console.log('\n✅ Berhasil terhubung dengan akun [' + akunAktif + ']!');
+loopMenu();
+}
+}
+});
+sock.ev.on('group-participants.update', (u) => prosesMemberGrup(sock, u));
+sock.ev.on('messages.upsert', async ({ messages }) => {
+for (const m of messages) {
+if (!m.message || m.key.fromMe) continue;
+if (await prosesGrup(sock, m, () => {})) continue;
 if (await prosesStiker(sock, m, () => {})) continue;
+if (await prosesJarvis(sock, m, () => {})) continue;
 }
 });
 }
