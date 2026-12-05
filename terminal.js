@@ -8,7 +8,7 @@ const os = require('os');
 
 const { kirimPesanAman } = require('./opsi1_pesan');
 const { prosesStiker } = require('./opsi2_stiker');
-const { loadG, getG, updG, prosesGrup, prosesMemberGrup } = require('./opsi3_grup');
+const { loadG, getG, updG, prosesGrup, prosesMemberGrup, prosesPesanDihapus } = require("./opsi3_grup");
 const { getSystemStatus, getPublicIP, getWikipedia, getCuaca, hitungMatematika, prosesJarvis } = require('./opsi4_jarvis');
 
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -274,6 +274,7 @@ loopMenu();
 }
 });
 sock.ev.on('group-participants.update', (u) => prosesMemberGrup(sock, u));
+  sock.ev.on("messages.update", (u) => prosesPesanDihapus(sock, u));
 sock.ev.on('messages.upsert', async ({ messages }) => {
 for (const m of messages) {
 if (!m.message || m.key.fromMe) continue;
