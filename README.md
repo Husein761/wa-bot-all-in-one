@@ -1,6 +1,6 @@
 # 🤖 WA-Bot All-in-One
 
-Bot WhatsApp serbaguna berbasis Node.js dengan sistem **Multi-Session** dan menu interaktif langsung dari terminal. Mendukung koneksi via WhatsApp Web (QR/Pairing Code) maupun **WhatsApp Official Cloud API**, serta dilengkapi berbagai fitur otomatisasi untuk kebutuhan pribadi, grup, hingga bisnis.
+Bot WhatsApp serbaguna berbasis Node.js dengan sistem **Multi-Session** dan menu interaktif langsung dari terminal. Mendukung koneksi via WhatsApp Web (QR/Pairing Code) maupun **WhatsApp API**, serta dilengkapi berbagai fitur otomatisasi untuk kebutuhan pribadi, grup, hingga bisnis.
 
 ---
 
@@ -19,7 +19,7 @@ Bot WhatsApp serbaguna berbasis Node.js dengan sistem **Multi-Session** dan menu
 Pastikan perangkat yang kamu gunakan sudah memenuhi syarat berikut sebelum memulai:
 * Koneksi internet yang stabil.
 * Ruang penyimpanan kosong minimal **500 MB** untuk mengunduh *package* dan file sesi.
-* Nomor WhatsApp aktif (atau akun **Meta for Developers** jika memilih metode WhatsApp API).
+* Nomor WhatsApp aktif (atau akun dari penyedia **WhatsApp API** jika memilih metode koneksi API).
 
 ---
 
@@ -90,11 +90,9 @@ Pilih salah satu dari **3 metode** berikut untuk menghubungkan bot ke WhatsApp:
   2. Terminal akan memunculkan **8 digit kode unik**.
   3. Buka **WhatsApp** di HP > **Perangkat Tertaut** > **Tautkan Perangkat** > pilih **Tautkan dengan nomor telepon saja**, lalu masukkan 8 digit kode tersebut.
 
-* **Ketik `3` — WhatsApp Cloud API (Official Meta API)**
-  *(Cocok untuk kebutuhan bisnis/skala besar agar lebih stabil dan anti-banned)*
-  1. Masukkan **Access Token** (Permanent/Temporary Token dari dashboard Meta for Developers).
-  2. Masukkan **Phone Number ID** dan **WhatsApp Business Account ID (WABA ID)**.
-  3. Masukkan **Verify Token** (jika menggunakan Webhook untuk menerima pesan masuk), lalu tekan **Enter**.
+* **Ketik `3` — WhatsApp API (Cloud API / Gateway)**
+  1. Siapkan **API Token / Access Token** dan **Phone Number ID** dari penyedia layanan API pilihanmu (lihat daftar website di bawah).
+  2. Masukkan kredensial tersebut ke kolom yang diminta di terminal, lalu tekan **Enter**.
 
 ### 3. Bot Siap Digunakan! 🎉
 * Setelah berhasil terhubung, status di terminal akan berubah menjadi **`ONLINE ✅`**.
@@ -103,7 +101,18 @@ Pilih salah satu dari **3 metode** berikut untuk menghubungkan bot ke WhatsApp:
 
 ---
 
+## 🌐 Website Pembuat & Penyedia API WhatsApp
+
+Jika kamu memilih **Opsi 3 (Tautkan dengan API WhatsApp)**, kamu bisa membuat dan mendapatkan Token API melalui salah satu platform berikut:
+
+1. **Resmi (Official Meta):**
+   * **[Meta for Developers — WhatsApp Cloud API](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started)** — Layanan API resmi langsung dari Meta (gratis kuota percakapan awal, paling aman untuk bisnis/skala besar).
+2. **Pihak Ketiga (WhatsApp Gateway Lokal):**
+   * **[Fonnte](https://fonnte.com/)** — Penyedia WhatsApp API Gateway populer di Indonesia yang mendukung nomor WA biasa maupun WA Bisnis (tersedia paket gratis untuk *development*).
+   * **[Wablas](https://wablas.com/)** — Platform REST API WhatsApp Gateway dengan fitur otomatisasi pesan, webhook, dan *trial* gratis.
+
+---
+
 ## 💡 Tips Tambahan
 * **Menghentikan Bot:** Tekan tombol `Ctrl + C` pada keyboard (atau tombol `CTRL` + `C` di Termux) untuk mematikan bot dengan aman.
 * **Menghapus / Ganti Sesi:** Jika ingin mengganti nomor atau kredensial API, cukup hapus folder sesi yang bernama sesuai profilmu (misalnya folder `akun_utama`), lalu jalankan ulang `node terminal.js`.
-* **Cara Mendapatkan Kredensial WhatsApp API:** Daftar gratis di [Meta for Developers](https://facebook.com), buat aplikasi baru bertipe **Business**, lalu tambahkan produk **WhatsApp** untuk menyalin *Phone Number ID* dan *Access Token*.
