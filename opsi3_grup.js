@@ -88,7 +88,55 @@ async function prosesGrup(sock, msg, log = console.log) {
     if (cachePesan.size > 300) cachePesan.delete(cachePesan.keys().next().value);
   }
 
-  // =====================================================================
+    if (/^[.!\/](menu|help|bantuan)$/i.test(txt)) {
+    const daftarMenu = [
+      "*🤖 DAFTAR PERINTAH WA-BOT ALL-IN-ONE*",
+      "",
+      "*🛡️ MANAJEMEN GRUP (Admin Grup)*",
+      "• *.antilink on/off* — Blokir tautan/link",
+      "• *.antichannel on/off* — Blokir link saluran WA",
+      "• *.antitoxic on/off* — Filter kata kasar",
+      "• *.antispam on/off* — Cegah spam pesan beruntun",
+      "• *.antiforward on/off* — Blokir pesan terusan",
+      "• *.antivirtex on/off* — Cegah pesan panjang/bug",
+      "• *.antidelete on/off* — Lihat pesan yang dihapus",
+      "• *.welcome on/off* — Pesan sambutan masuk/keluar",
+      "• *.setwelcome <teks>* — Ubah teks welcome ({user}, {group})",
+      "• *.setleave <teks>* — Ubah teks leave ({user}, {group})",
+      "• *.setwarn <angka>* — Atur batas warn sebelum kick",
+      "• *.addbadword <kata>* — Tambah kata terlarang",
+      "• *.delbadword <kata>* — Hapus kata terlarang",
+      "• *.warn @user* / *.resetwarn @user* — Beri/reset warn",
+      "• *.tagall <pesan>* — Tag semua anggota grup",
+      "• *.hidetag <pesan>* — Tag tersembunyi semua anggota",
+      "• *.group open/close* — Buka atau tutup grup",
+      "• *.gcname <nama>* / *.gcdesk <teks>* — Ubah nama/deskripsi",
+      "• *.add 628xxx* / *.kick @user* — Tambah/keluarkan anggota",
+      "• *.promote @user* / *.demote @user* — Atur admin grup",
+      "• *.linkgc* / *.resetlink* — Ambil/reset link undangan",
+      "• *.ownergc* — Cek pembuat asli grup",
+      "• *.vote Judul | Opsi1 | Opsi2* — Buat polling grup",
+      "• *.infogrup* — Cek status pengaturan grup",
+      "• *.leave* — Keluarkan bot dari grup",
+      "",
+      "*🎨 STIKER & MEDIA (Semua Anggota)*",
+      "• *.rvo* — Buka foto/video sekali lihat (ViewOnce)",
+      "• *!s* — Ubah foto menjadi stiker",
+      "• *!a* — Ubah video (<25dtk) menjadi stiker bersuara",
+      "",
+      "*🧠 J.A.R.V.I.S & UTILITAS*",
+      "• *!sysinfo* / *!ip* — Cek status server & IP publik",
+      "• *!wiki <topik>* — Cari ringkasan Wikipedia",
+      "• *!cuaca <kota>* — Cek prakiraan cuaca",
+      "• *!hitung <rumus>* — Kalkulator cepat",
+      "• *!qr <teks/link>* — Buat gambar QR Code",
+      "• *!joke* — Lelucon acak"
+    ].join("\n");
+    await sock.sendMessage(jid, { text: daftarMenu }, { quoted: msg });
+    return true;
+  }
+
+// =====================================================================
   // FITUR ANTI-VIEWONCE (.rvo / !rvo) - BUKA FOTO/VIDEO SEKALI LIHAT
   // =====================================================================
   if (/^[.!\/](rvo|readviewonce)$/i.test(txt)) {
