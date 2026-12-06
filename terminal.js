@@ -131,6 +131,8 @@ function cetakHeader() {
   console.log('====================================================');
   console.log(' Akun Aktif     : ' + (akunAktif || '-'));
   console.log(' Status Koneksi : ' + statusBot);
+  console.log(' Pembuat        : Husein761');
+  console.log(' Instagram      : https://www.instagram.com/hsnn.2014/');
   console.log('----------------------------------------------------');
   console.log(' [1] Opsi 1 : Kirim Pesan Berantai (Anti-Banned)');
   console.log(' [2] Opsi 2 : Info & Status Stiker (!s & !a)');

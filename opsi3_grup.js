@@ -338,7 +338,10 @@ async function prosesGrup(sock, msg, log = console.log) {
       "• *!konversi 10 km m* — Konversi satuan/suhu",
       "• *!base64 <teks>* / *!unbase64 <kode>* — Encode/decode Base64",
       "• *!ipinfo [ip/domain]* — Info ISP/kota/negara IP",
-      "• *!fakta* / *!quote* — Fakta acak & quote inspiratif"
+      "• *!fakta* / *!quote* — Fakta acak & quote inspiratif",
+      "",
+      "*👨‍💻 Pembuat: Husein761*",
+      "• Instagram: https://www.instagram.com/hsnn.2014/"
     ].join("\n");
     await sock.sendMessage(jid, { text: daftarMenu }, { quoted: msg });
     return true;

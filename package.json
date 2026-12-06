@@ -9,7 +9,7 @@
     "test": "node --test test/ && npm run check"
   },
   "keywords": [],
-  "author": "",
+  "author": "Husein761 (https://github.com/Husein761) - Instagram: https://www.instagram.com/hsnn.2014/",
   "license": "ISC",
   "type": "commonjs",
   "engines": {

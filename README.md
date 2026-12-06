@@ -2,6 +2,10 @@
 
 Bot WhatsApp berbasis Node.js + [Baileys](https://github.com/WhiskeySockets/Baileys) dengan menu interaktif di terminal: kirim pesan berantai, stiker, manajemen grup per-grup, dan tools J.A.R.V.I.S — tanpa API key.
 
+## 👨‍💻 Pembuat
+- **Pembuat tools:** Husein761 — [github.com/Husein761](https://github.com/Husein761)
+- **Instagram:** [@hsnn.2014](https://www.instagram.com/hsnn.2014/) — https://www.instagram.com/hsnn.2014/
+
 ## ✨ Fitur
 
 ### Menu Terminal (`node terminal.js`)
