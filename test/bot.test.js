@@ -12,7 +12,7 @@ const { kirimPesanAman } = require('../opsi1_pesan');
 const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
 const { loadG, getG, updG, ambilMetadataGrup, invalidasiMetadataGrup } = require('../opsi3_grup');
 const { kirimSpam, prosesSpam, adaSpamAktif } = require('../opsi5_spam');
-const { mediaDariPesan, teksPesan, perintahStiker, webpDariFoto, webpDanAudioDariVideo } = require('../opsi2_stiker');
+const { mediaDariPesan, teksPesan, perintahStiker, webpDariFoto, webpDanAudioDariVideo, prosesStiker, cekDurasiAnimasi, durasiDariBuffer } = require('../opsi2_stiker');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { uraiDaftarPerangkat, serialValid, namaPaketValid, cekAdb } = require('../opsi9_adb');
 
@@ -310,5 +310,48 @@ test('stiker: video dengan audio menghasilkan voice note ogg', { skip: !ffmpegAd
     assert.equal(hasil.webp.toString('ascii', 0, 4), 'RIFF');
     assert.ok(hasil.ogg?.length > 0, 'ogg voice note harus ada');
     assert.equal(hasil.ogg.toString('ascii', 0, 4), 'OggS');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('stiker: batas durasi animasi minimal 5 dtk, maksimal 1 menit', () => {
+  assert.equal(cekDurasiAnimasi(3), 'pendek');
+  assert.equal(cekDurasiAnimasi(4), 'pendek');
+  assert.equal(cekDurasiAnimasi(5), null);
+  assert.equal(cekDurasiAnimasi(30), null);
+  assert.equal(cekDurasiAnimasi(60), null);
+  assert.equal(cekDurasiAnimasi(61), 'panjang');
+  assert.equal(cekDurasiAnimasi(90), 'panjang');
+  assert.equal(cekDurasiAnimasi(0), null, 'durasi tak diketahui tidak ditolak di lapis metadata');
+  assert.equal(cekDurasiAnimasi(null), null);
+});
+
+test('stiker: prosesStiker menolak video <5 dtk dan >1 menit dari metadata WA', async () => {
+  const buatMsg = (seconds) => ({
+    key: { remoteJid: '628123@s.whatsapp.net' },
+    message: { videoMessage: { caption: '!a', seconds, fileLength: 2048, mimetype: 'video/mp4' } }
+  });
+
+  const sockPendek = sockPalsu();
+  assert.equal(await prosesStiker(sockPendek, buatMsg(3), () => {}), true);
+  assert.match(sockPendek.sent.at(-1).payload.text, /minimal 5 detik/);
+
+  const sockPanjang = sockPalsu();
+  assert.equal(await prosesStiker(sockPanjang, buatMsg(90), () => {}), true);
+  assert.match(sockPanjang.sent.at(-1).payload.text, /1 menit/);
+});
+
+test('stiker: durasiDariBuffer membaca durasi asli via ffprobe', { skip: !ffmpegAda }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-bot-stiker-'));
+  try {
+    const pendek = path.join(dir, '3dtk.mp4');
+    const sedang = path.join(dir, '6dtk.mp4');
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x240:d=3:r=15', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', pendek]);
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x240:d=6:r=15', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', sedang]);
+    const d3 = await durasiDariBuffer(fs.readFileSync(pendek), '.mp4');
+    const d6 = await durasiDariBuffer(fs.readFileSync(sedang), '.mp4');
+    assert.ok(d3 >= 2.5 && d3 < 3.5, 'durasi 3 dtk terbaca: ' + d3);
+    assert.equal(cekDurasiAnimasi(d3), 'pendek');
+    assert.ok(d6 >= 5.5 && d6 < 6.5, 'durasi 6 dtk terbaca: ' + d6);
+    assert.equal(cekDurasiAnimasi(d6), null);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

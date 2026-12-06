@@ -323,7 +323,7 @@ async function prosesGrup(sock, msg, log = console.log) {
       "*🎨 STIKER & MEDIA (Semua Anggota)*",
       "• *.rvo* — Buka foto/video sekali lihat (ViewOnce)",
       "• *!s* (alias *.s*, *!stiker*) — Ubah foto/GIF menjadi stiker",
-      "• *!a* (alias *.a*) — Ubah video (<25dtk) menjadi stiker animasi; voice note menyusul bila video ada audio",
+      "• *!a* (alias *.a*) — Ubah video/GIF (5–60dtk, maks 1 menit) menjadi stiker animasi; voice note menyusul bila ada audio",
       "",
       "*🧠 J.A.R.V.I.S & UTILITAS*",
       "• *!sysinfo* / *!ip* — Cek status server & IP publik",

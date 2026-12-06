@@ -218,7 +218,7 @@ async function menuOpsi1() {
 async function menuOpsi2() {
   console.log('\n--- [OPSI 2: STIKER & STIKER BERSUARA] ---');
   console.log(' • Balas / kirim FOTO dengan caption : !s (alias .s, !stiker, .sticker)');
-  console.log(' • Balas / kirim VIDEO/GIF (<25 dtk) : !a (alias .a, !sa) — video tanpa audio tetap jadi stiker animasi');
+  console.log(' • Balas / kirim VIDEO/GIF (5–60 dtk): !a (alias .a, !sa) — min 5 dtk, maks 1 menit; tanpa audio tetap jadi stiker');
   console.log(' • ffmpeg + libwebp                  : ' + ((await cekFFmpeg()) ? '✅ terinstall' : '❌ TIDAK ditemukan — install: sudo apt install -y ffmpeg'));
 }
 

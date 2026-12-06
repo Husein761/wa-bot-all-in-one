@@ -100,13 +100,36 @@ function ekstensiInput(media) {
 
 const FILTER = 'scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000,setsar=1,format=rgba';
 const MAKS_WEBP_ANIMASI = 1024 * 1024;
-// Tangga kompresi animasi: turunkan fps/kualitas, lalu durasi, sampai
-// ukuran webp muat batas aman WhatsApp (dulu sekali jalan bisa >2 MB).
+// Durasi stiker animasi (video/GIF): minimal 5 detik, maksimal 1 menit.
+// Toleransi 0.5 dtk untuk durasi container yang meleset sedikit dari
+// metadata (mis. edit list mp4 melaporkan 4.98 dtk untuk klip 5 dtk).
+const DUR_MIN_ANIMASI = 5;
+const DUR_MAKS_ANIMASI = 60;
+const TOLERANSI_DURASI = 0.5;
+// null = durasi valid/tidak diketahui, 'pendek' = di bawah minimum,
+// 'panjang' = di atas maksimum.
+function cekDurasiAnimasi(detik) {
+  const d = Number(detik || 0);
+  if (!d || !Number.isFinite(d)) return null;
+  if (d < DUR_MIN_ANIMASI - TOLERANSI_DURASI) return 'pendek';
+  if (d > DUR_MAKS_ANIMASI + TOLERANSI_DURASI) return 'panjang';
+  return null;
+}
+function pesanDurasiTidakValid(hasil, detik) {
+  const d = Math.round(Number(detik) || 0);
+  return hasil === 'pendek'
+    ? `❌ Video/GIF minimal 5 detik (ini ${d} detik). Kirim video yang lebih panjang ya.`
+    : `❌ Video/GIF maksimal 1 menit / 60 detik (ini ${d} detik). Potong videonya dulu ya.`;
+}
+// Tangga kompresi animasi: turunkan fps/kualitas dulu (durasi penuh
+// sampai 60 dtk dipertahankan), baru durasi bila masih kegedean,
+// sampai ukuran webp muat batas aman WhatsApp (dulu sekali jalan bisa >2 MB).
 const TANGGA_ANIMASI = [
-  { detik: 25, fps: 12, quality: 70 },
-  { detik: 15, fps: 10, quality: 55 },
-  { detik: 10, fps: 8, quality: 45 },
-  { detik: 8, fps: 6, quality: 35 }
+  { detik: 60, fps: 12, quality: 70 },
+  { detik: 60, fps: 10, quality: 55 },
+  { detik: 60, fps: 8, quality: 45 },
+  { detik: 40, fps: 8, quality: 40 },
+  { detik: 25, fps: 6, quality: 35 }
 ];
 
 function dirTemp() {
@@ -126,6 +149,22 @@ async function webpDariFoto(buf, ext = '.img') {
     return fs.readFileSync(o);
   } finally {
     [i, o].forEach((f) => { try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch (_) {} });
+  }
+}
+
+// Durasi (dtk) dari buffer media via ffprobe; null bila probe gagal.
+// Dipakai untuk dokumen/GIF yang metadata `seconds`-nya tidak ada.
+async function durasiDariBuffer(buf, ext = '.mp4') {
+  const file = path.join(dirTemp(), idUnik() + '_durasi' + ext);
+  try {
+    fs.writeFileSync(file, buf);
+    const stdout = await new Promise((res, rej) => execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', file], { timeout: 15000 }, (e, so) => (e ? rej(e) : res(so))));
+    const d = parseFloat(String(stdout || '').trim());
+    return Number.isFinite(d) ? d : null;
+  } catch (_) {
+    return null;
+  } finally {
+    try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch (_) {}
   }
 }
 
@@ -177,7 +216,7 @@ async function prosesStiker(sock, msg, log = console.log) {
   if (!cmd) return false;
   const media = mediaDariPesan(mc);
   if (!media) {
-    await sock.sendMessage(jid, { text: 'Kirim/balas foto dengan *!s* (alias *.s*, *!stiker*) atau video/GIF (maks 25 dtk) dengan *!a* (alias *.a*). Balas pesan ViewOnce atau dokumen gambar/video juga bisa.' }, { quoted: msg }).catch(() => {});
+    await sock.sendMessage(jid, { text: 'Kirim/balas foto dengan *!s* (alias *.s*, *!stiker*) atau video/GIF minimal 5 detik, maksimal 1 menit (60 dtk) dengan *!a* (alias *.a*). Balas pesan ViewOnce atau dokumen gambar/video juga bisa.' }, { quoted: msg }).catch(() => {});
     return true;
   }
   const sebagaiVideo = media.jenis === 'video' || !!media.animasi;
@@ -189,8 +228,11 @@ async function prosesStiker(sock, msg, log = console.log) {
     await sock.sendMessage(jid, { text: 'Perintah *!s* hanya untuk foto. Untuk video gunakan *!a*, untuk GIF kirim GIF lalu *!s*.' }, { quoted: msg }).catch(() => {});
     return true;
   }
-  if (sebagaiVideo && Number(media.node.seconds || 0) > 25) {
-    await sock.sendMessage(jid, { text: '❌ Video maksimal 25 detik.' }, { quoted: msg }).catch(() => {});
+  // Batas durasi 5–60 dtk dari metadata WA (dokumen/GIF tanpa `seconds`
+  // dicek ulang via ffprobe setelah diunduh, di bawah).
+  const detikWA = Number(media.node.seconds || 0);
+  if (sebagaiVideo && cekDurasiAnimasi(detikWA)) {
+    await sock.sendMessage(jid, { text: pesanDurasiTidakValid(cekDurasiAnimasi(detikWA), detikWA) }, { quoted: msg }).catch(() => {});
     return true;
   }
   const ukuran = angkaFileLength(media.node.fileLength);
@@ -209,6 +251,14 @@ async function prosesStiker(sock, msg, log = console.log) {
     if (!buf.length) throw new Error('media kosong (0 byte)');
     if (buf.length > 25 * 1024 * 1024) throw new Error('media terlalu besar setelah diunduh (' + buf.length + ' byte)');
     const ext = ekstensiInput(media);
+    if (sebagaiVideo && !detikWA) {
+      const detikProbe = await durasiDariBuffer(buf, ext);
+      const hasilDurasi = cekDurasiAnimasi(detikProbe);
+      if (hasilDurasi) {
+        await sock.sendMessage(jid, { text: pesanDurasiTidakValid(hasilDurasi, detikProbe) }, { quoted: msg }).catch(() => {});
+        return true;
+      }
+    }
     if (!sebagaiVideo) {
       const webp = await webpDariFoto(buf, ext);
       await sock.sendMessage(jid, { sticker: webp }, { quoted: msg });
@@ -224,9 +274,9 @@ async function prosesStiker(sock, msg, log = console.log) {
   } catch (e) {
     const detail = String(e.stderr || e.message || e).trim().split('\n').filter(Boolean).pop() || 'error tidak diketahui';
     log(`[ERR STIKER] ${detail}`);
-    await sock.sendMessage(jid, { text: '❌ Gagal membuat stiker. Kemungkinan file media rusak/format tidak didukung — coba kirim ulang foto/video lain (video maks 25 dtk, 25 MB).' }, { quoted: msg }).catch(() => {});
+    await sock.sendMessage(jid, { text: '❌ Gagal membuat stiker. Kemungkinan file media rusak/format tidak didukung — coba kirim ulang foto/video lain (video/GIF 5–60 dtk, maks 25 MB).' }, { quoted: msg }).catch(() => {});
     return true;
   }
 }
 
-module.exports = { prosesStiker, cekFFmpeg, mediaDariPesan, bukaWrapper, teksPesan, perintahStiker, webpDariFoto, webpDanAudioDariVideo };
+module.exports = { prosesStiker, cekFFmpeg, mediaDariPesan, bukaWrapper, teksPesan, perintahStiker, webpDariFoto, webpDanAudioDariVideo, cekDurasiAnimasi, durasiDariBuffer, DUR_MIN_ANIMASI, DUR_MAKS_ANIMASI };
