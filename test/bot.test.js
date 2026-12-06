@@ -12,6 +12,8 @@ const { kirimPesanAman } = require('../opsi1_pesan');
 const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
 const { loadG, getG, updG, ambilMetadataGrup, invalidasiMetadataGrup } = require('../opsi3_grup');
 const { kirimSpam, prosesSpam, adaSpamAktif } = require('../opsi5_spam');
+const { mediaDariPesan, teksPesan, perintahStiker, webpDariFoto, webpDanAudioDariVideo } = require('../opsi2_stiker');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { uraiDaftarPerangkat, serialValid, namaPaketValid, cekAdb } = require('../opsi9_adb');
 
 function sockPalsu(extra = {}) {
@@ -231,4 +233,82 @@ test('kirimSpam menghormati AbortSignal eksternal', async () => {
   setTimeout(() => ctrl.abort(), 60);
   assert.equal(await jalan, 0);
   assert.ok(Date.now() - mulai < 1500, 'abort harus memotong delay, bukan menunggu');
+});
+
+test('stiker: alias perintah & batas kata (tidak menangkap !surprise)', () => {
+  assert.deepEqual(perintahStiker('!s'), { jenis: 'foto', perintah: 's' });
+  assert.deepEqual(perintahStiker('.sticker'), { jenis: 'foto', perintah: 'sticker' });
+  assert.deepEqual(perintahStiker('!stiker foto ini'), { jenis: 'foto', perintah: 'stiker' });
+  assert.deepEqual(perintahStiker('.a'), { jenis: 'video', perintah: 'a' });
+  assert.deepEqual(perintahStiker('!sa'), { jenis: 'video', perintah: 'sa' });
+  assert.equal(perintahStiker('!surprise'), null);
+  assert.equal(perintahStiker('halo !s'), null);
+});
+
+test('stiker: media langsung didahulukan, lalu quoted/ViewOnce/ephemeral', () => {
+  // Foto baru ber-caption !s tidak tertimpa kutipan teks.
+  const langsung = mediaDariPesan({
+    imageMessage: { caption: '!s', mimetype: 'image/jpeg' },
+    extendedTextMessage: { text: '!s', contextInfo: { quotedMessage: { conversation: 'halo' } } }
+  });
+  assert.equal(langsung?.jenis, 'image');
+
+  // Balas !s ke foto.
+  const balas = mediaDariPesan({
+    extendedTextMessage: { text: '!s', contextInfo: { quotedMessage: { imageMessage: { mimetype: 'image/png' } } } }
+  });
+  assert.equal(balas?.jenis, 'image');
+
+  // Balas ke pesan ViewOnce video.
+  const vo = mediaDariPesan({
+    extendedTextMessage: { text: '!a', contextInfo: { quotedMessage: { viewOnceMessageV2: { message: { videoMessage: { seconds: 3 } } } } } }
+  });
+  assert.equal(vo?.jenis, 'video');
+
+  // Pesan ephemeral langsung.
+  const eph = mediaDariPesan({ ephemeralMessage: { message: { imageMessage: { caption: '!s', mimetype: 'image/jpeg' } } } });
+  assert.equal(eph?.jenis, 'image');
+  assert.equal(teksPesan({ ephemeralMessage: { message: { imageMessage: { caption: '!s' } } } }), '!s');
+
+  // Dokumen video & GIF.
+  assert.equal(mediaDariPesan({ documentMessage: { mimetype: 'video/mp4' } })?.jenis, 'video');
+  assert.equal(mediaDariPesan({ documentMessage: { mimetype: 'image/gif' } })?.animasi, true);
+});
+
+const ffmpegAda = spawnSync('ffmpeg', ['-version'], { timeout: 10000 }).status === 0;
+
+test('stiker: foto jadi webp 512 (ffmpeg asli)', { skip: !ffmpegAda }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-bot-stiker-'));
+  try {
+    const png = path.join(dir, 'in.png');
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=800x400:d=1', '-frames:v', '1', png]);
+    const webp = await webpDariFoto(fs.readFileSync(png), '.png');
+    assert.ok(webp.length > 0);
+    assert.equal(webp.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(webp.toString('ascii', 8, 12), 'WEBP');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('stiker: video TANPA audio tetap jadi stiker (regresi bug !a)', { skip: !ffmpegAda }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-bot-stiker-'));
+  try {
+    const mp4 = path.join(dir, 'silent.mp4');
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=640x480:d=2:r=15', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', mp4]);
+    const hasil = await webpDanAudioDariVideo(fs.readFileSync(mp4), '.mp4');
+    assert.equal(hasil.webp.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(hasil.ogg, null, 'video bisu tidak boleh punya voice note');
+    assert.equal(hasil.adaAudio, false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('stiker: video dengan audio menghasilkan voice note ogg', { skip: !ffmpegAda }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-bot-stiker-'));
+  try {
+    const mp4 = path.join(dir, 'audio.mp4');
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=640x480:d=2:r=15', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', mp4]);
+    const hasil = await webpDanAudioDariVideo(fs.readFileSync(mp4), '.mp4');
+    assert.equal(hasil.webp.toString('ascii', 0, 4), 'RIFF');
+    assert.ok(hasil.ogg?.length > 0, 'ogg voice note harus ada');
+    assert.equal(hasil.ogg.toString('ascii', 0, 4), 'OggS');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

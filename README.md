@@ -12,7 +12,7 @@ Bot WhatsApp berbasis Node.js + [Baileys](https://github.com/WhiskeySockets/Bail
 | Menu | Fungsi |
 |---|---|
 | **[1] Kirim Pesan** | Kirim pesan ke nomor/grup (delay acak 1–8 dtk antar pesan, maks 50×) — via Baileys atau WhatsApp Cloud API |
-| **[2] Stiker** | Info perintah stiker (`!s`, `!a`) |
+| **[2] Stiker** | Info perintah stiker (`!s`/`.s`/`!stiker`/`.sticker` untuk foto & GIF, `!a`/`.a`/`!sa` untuk video <25 dtk — video tanpa audio tetap jadi stiker animasi, voice note hanya bila ada audio) |
 | **[3] Manajemen Grup** | Atur per-grup: aktif/nonaktif, anti-link/channel/forward/virtex/spam/delete/toxic, batas warn, badwords, welcome & leave message, auto-terima permintaan gabung. Semua fitur detail (termasuk auto-kick per aturan) diatur lengkap lewat panel **`.penel`** di chat grup |
 | **[4] J.A.R.V.I.S** | Cek sistem, IP publik, Wikipedia (fallback pencarian), cuaca detail, kalkulator aman, QR code, waktu, terjemahan, konversi satuan |
 | **[5] Spam** | Spam pesan terkontrol ke nomor/grup: mode 1 pesan sama atau mode 2 bergilir dari daftar, dukungan variasi acak `{halo|hai|hei}`, delay acak anti-banned (min 2 dtk), maks 100×, wajib konfirmasi ketik `YA`. Hanya mode QR/Pairing (bukan Cloud API); `Ctrl+C` sekali menghentikan spam tanpa mematikan bot, `Ctrl+C` lagi keluar bersih |
@@ -24,7 +24,7 @@ Bot WhatsApp berbasis Node.js + [Baileys](https://github.com/WhiskeySockets/Bail
 ### Perintah di Chat WhatsApp
 Ketik **`.menu`** di grup untuk daftar lengkap. Ringkasnya:
 - **Grup (admin):** `.penel` (panel admin — lihat & atur semua fitur di bawah ini), `.antilink/.antichannel/.antiforward/.antivirtex/.antispam/.antidelete/.antitoxic/.antisticker/.antimedia/.antimention/.antitelepon/.antiemoji/.welcome on|off`, `.setwelcome/.setleave`, `.setwarn`, `.addbadword/.delbadword`, `.warn/.resetwarn/.cekwarn @user`, `.listwarn`, `.tagall`, `.hidetag`, `.group open|close`, `.gcname/.gcdesk`, `.add/.kick/.promote/.demote`, `.linkgc/.resetlink`, `.ownergc`, `.vote`, `.infogrup`, `.leave`, `.spam <jumlah> [@user] <pesan>` (khusus admin grup, maks 25×, delay 3–8 dtk — spam ke user yang ditag, atau ke grup bila tanpa tag), `.stopspam` (hentikan spam yang berjalan — oleh pengirimnya atau admin)
-- **Grup (semua anggota):** `!s` (foto/ViewOnce/dokumen gambar→stiker), `!a` (video <25 dtk/ViewOnce→stiker bersuara), `.rvo` (buka ViewOnce)
+- **Grup (semua anggota):** `!s` (alias `.s`, `!stiker`, `.sticker` — foto/ViewOnce/dokumen gambar/GIF→stiker), `!a` (alias `.a`, `!sa` — video <25 dtk/ViewOnce→stiker animasi, + voice note bila ada audio; video bisu tetap jadi stiker tanpa voice note), `.rvo` (buka ViewOnce)
 - **J.A.R.V.I.S & Bonus:** `!sysinfo`, `!ip`, `!ping`, `!wiki <topik>`, `!cuaca <kota>`, `!hitung <rumus>`, `!joke`, `!qr <teks/link>`, `!waktu`, `!tr <kode> <teks>` (tanpa kode = ke Indonesia), `!konversi <angka> <dari> <ke>` (panjang/berat/waktu/data/suhu — contoh `!konversi 10 km m`), `!base64 <teks>`, `!unbase64 <kode>`, `!ipinfo [ip/domain]`, `!fakta`, `!quote`
 
 ## 📋 Persyaratan
@@ -81,6 +81,15 @@ npm run check   # validasi sintaks semua file JS
 npm test        # unit test (node --test) + npm run check
 ```
 
+## 📝 Changelog — v1.3.0
+**Perbaikan stiker (`opsi2_stiker.js`):**
+- **Bug fatal `!a` diperbaiki:** dulu stiker video baru dikirim *setelah* konversi audio selesai, sehingga video tanpa audio/GIF (ffmpeg: `Output file does not contain any stream`) selalu gagal total. Sekarang stiker animasi dikirim duluan; voice note menyusul hanya bila memang ada stream audio (dicek via ffprobe).
+- Media dari pesan langsung tidak lagi tertimpa media kutipan yang tidak terkait (foto baru ber-caption `!s` sambil me-reply chat lain); kutipan tetap dipakai untuk mode balas-perintah.
+- Wrapper pesan Baileys dibuka rekursif (ephemeral, ViewOnce V2/V2Extension, document-with-caption, edited) — stiker dari pesan sekali-lihat/pesan hilang kini terdeteksi.
+- GIF (termasuk `gifPlayback` & dokumen `.gif`) bisa diproses dengan `!s` maupun `!a` sebagai stiker animasi.
+- Kompresi animasi bertangga (fps/kualitas/durasi diturunkan otomatis sampai webp ≤ 1 MB); output foto memakai `format=rgba,setsar=1` agar transparansi terjaga.
+- Alias perintah baru: `.s`, `!stiker`, `.sticker`, `.a`, `!sa` (dengan batas kata, jadi `!surprise` tidak tertangkap). Pesan error kini menyertakan baris error ffmpeg terakhir di log terminal dan membedakan "ffmpeg tanpa libwebp" dari media rusak.
+
 ## 📝 Changelog — v1.2.0
 - **Baru: Opsi [9] ADB Console** (`opsi9_adb.js`) — kontrol perangkat sendiri via ADB resmi dari terminal lokal: info perangkat & baterai, screenshot (tersimpan di `hasil_adb/`), install APK, push/pull file, shell (wajib ketik `YA`), uninstall paket, reboot. Perangkat wajib dalam status `device` (authorized); yang `unauthorized`/`offline` ditolak. Menu ini sengaja **tidak** terhubung ke handler chat WhatsApp dan tidak membuat APK apa pun.
 
@@ -109,7 +118,7 @@ npm test        # unit test (node --test) + npm run check
 terminal.js       Entry point, menu CLI 1-8, login QR/pairing/Cloud API, graceful shutdown
 util.js           Normalisasi nomor/JID, spin teks, stream->buffer, delay yang bisa di-abort
 opsi1_pesan.js    Kirim pesan berantai (delay anti-banned, spin, retry)
-opsi2_stiker.js   Foto/video/ViewOnce/dokumen -> stiker WhatsApp (ffmpeg + timeout)
+opsi2_stiker.js   Foto/GIF/video/ViewOnce/dokumen/ephemeral -> stiker WhatsApp (ffmpeg + timeout, animasi dikompresi ≤1 MB, audio opsional)
 opsi3_grup.js     Moderasi & perintah grup, anti-delete, cache config atomik + cache metadata
 opsi4_jarvis.js   Tools: sysinfo, IP/IP info, Wikipedia, cuaca, kalkulator aman, QR, bonus tools
 opsi5_spam.js     Spam terkontrol: spin teks, rotasi pesan, lock anti-double-spam, .stopspam

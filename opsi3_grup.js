@@ -214,7 +214,7 @@ function updG(jid, u) {
 const streamToBuf = streamKeBuffer;
 
 // Perintah bot yang dikecualikan dari moderasi & tidak perlu masuk cache anti-delete.
-const RE_PERINTAH_BOT = /^(!|\.)(s|a|ping|wiki|cuaca|hitung|kalkulator|qr|ip|ipinfo|sysinfo|jarvis|joke|menu|help|bantuan|rvo|readviewonce|penel|panel|spam|stopspam|waktu|time|jam|fakta|quote|kutipan|base64|unbase64|decode64|translate|tr|konversi|convert)(?=\s|$)/i;
+const RE_PERINTAH_BOT = /^(!|\.)(s|a|sa|stiker|sticker|ping|wiki|cuaca|hitung|kalkulator|qr|ip|ipinfo|sysinfo|jarvis|joke|menu|help|bantuan|rvo|readviewonce|penel|panel|spam|stopspam|waktu|time|jam|fakta|quote|kutipan|base64|unbase64|decode64|translate|tr|konversi|convert)(?=\s|$)/i;
 
 function labelMediaPesan(mc) {
   if (mc.stickerMessage) return '[Stiker]';
@@ -322,8 +322,8 @@ async function prosesGrup(sock, msg, log = console.log) {
       "",
       "*🎨 STIKER & MEDIA (Semua Anggota)*",
       "• *.rvo* — Buka foto/video sekali lihat (ViewOnce)",
-      "• *!s* — Ubah foto menjadi stiker",
-      "• *!a* — Ubah video (<25dtk) menjadi stiker bersuara",
+      "• *!s* (alias *.s*, *!stiker*) — Ubah foto/GIF menjadi stiker",
+      "• *!a* (alias *.a*) — Ubah video (<25dtk) menjadi stiker animasi; voice note menyusul bila video ada audio",
       "",
       "*🧠 J.A.R.V.I.S & UTILITAS*",
       "• *!sysinfo* / *!ip* — Cek status server & IP publik",

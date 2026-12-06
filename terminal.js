@@ -217,9 +217,9 @@ async function menuOpsi1() {
 
 async function menuOpsi2() {
   console.log('\n--- [OPSI 2: STIKER & STIKER BERSUARA] ---');
-  console.log(' • Balas / kirim FOTO dengan caption : !s');
-  console.log(' • Balas / kirim VIDEO (<25 dtk)     : !a');
-  console.log(' • ffmpeg                            : ' + ((await cekFFmpeg()) ? '✅ terinstall' : '❌ TIDAK ditemukan — install: sudo apt install -y ffmpeg'));
+  console.log(' • Balas / kirim FOTO dengan caption : !s (alias .s, !stiker, .sticker)');
+  console.log(' • Balas / kirim VIDEO/GIF (<25 dtk) : !a (alias .a, !sa) — video tanpa audio tetap jadi stiker animasi');
+  console.log(' • ffmpeg + libwebp                  : ' + ((await cekFFmpeg()) ? '✅ terinstall' : '❌ TIDAK ditemukan — install: sudo apt install -y ffmpeg'));
 }
 
 async function menuOpsi3() {
