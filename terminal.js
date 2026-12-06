@@ -8,12 +8,32 @@ const os = require('os');
 const https = require('https');
 
 const { kirimPesanAman } = require('./opsi1_pesan');
-const { prosesStiker } = require('./opsi2_stiker');
-const { loadG, getG, updG, prosesGrup, prosesMemberGrup, prosesPesanDihapus } = require('./opsi3_grup');
-const { getSystemStatus, getPublicIP, getWikipedia, getCuaca, hitungMatematika, prosesJarvis } = require('./opsi4_jarvis');
+const { prosesStiker, cekFFmpeg } = require('./opsi2_stiker');
+const { loadG, getG, updG, prosesGrup, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, invalidasiMetadataGrup } = require('./opsi3_grup');
+const { getSystemStatus, getPublicIP, getWikipedia, getCuaca, hitungMatematika, prosesJarvis, getWaktu, encodeBase64, decodeBase64, konversiSatuan, translateText, getFakta, getQuote, getIpInfo } = require('./opsi4_jarvis');
+const { kirimSpam, prosesSpam, hentikanSemuaSpam, adaSpamAktif } = require('./opsi5_spam');
+const { cekAdb, daftarPerangkat, ambilInfoPerangkat, screenshot, installApk, pushFile, pullFile, shellPerangkat, rebootPerangkat, uninstallPaket, namaPaketValid } = require('./opsi9_adb');
+const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi } = require('./util');
+
+// Redam log rutin libsignal ("Closing session" per sesi Signal) yang mengotori terminal.
+pasangFilterLogLibsignal();
 
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-const tanya = (q) => new Promise((res) => rl.question(q, res));
+// Antrian baris manual: rl.question membuang baris yang tiba di antara dua prompt
+// (mis. saat input dipipe sekaligus). Di sini baris di-buffer sampai ditanya.
+const antrianBaris = [];
+const antrianPenanya = [];
+let masukanTutup = false;
+rl.on('line', (line) => {
+  if (antrianPenanya.length) antrianPenanya.shift()(line);
+  else antrianBaris.push(line);
+});
+const tanya = (q) => new Promise((res) => {
+  process.stdout.write(q);
+  if (antrianBaris.length) res(antrianBaris.shift());
+  else if (masukanTutup) process.exit(0);
+  else antrianPenanya.push(res);
+});
 
 const SESSIONS_DIR = path.join(os.homedir(), 'wa-sesi-pribadi');
 if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true });
@@ -28,6 +48,47 @@ let nomorPairing = null;
 let sudahMintaKode = false;
 let sedangGantiAkun = false;
 let perluLoginBaru = false;
+let generasiSoket = 0;
+let percobaanSambung = 0;
+let sedangKeluar = false;
+let timerSambungUlang = null;
+
+// Ctrl+C pertama saat spam berjalan = hentikan spam saja; tanpa spam = keluar bersih.
+async function tutupBersih(sinyal) {
+  if (adaSpamAktif()) {
+    const n = hentikanSemuaSpam();
+    console.log('\n🛑 Spam dihentikan (' + n + ' target). Tekan Ctrl+C lagi untuk keluar.');
+    return;
+  }
+  if (sedangKeluar) return;
+  sedangKeluar = true;
+  console.log('\n👋 Menutup bot (' + sinyal + ')...');
+  if (timerSambungUlang) { clearTimeout(timerSambungUlang); timerSambungUlang = null; }
+  try { rl.close(); } catch (_) {}
+  try { if (sock) sock.end(undefined); } catch (_) {}
+  process.exit(0);
+}
+process.on('SIGINT', () => tutupBersih('SIGINT'));
+process.on('SIGTERM', () => tutupBersih('SIGTERM'));
+rl.on('close', () => {
+  masukanTutup = true;
+  // Jangan potong aksi async yang sedang berjalan bila masih ada baris
+  // ter-buffer yang menunggu giliran prompt berikutnya (mis. input dipipe).
+  if (!sedangKeluar && !antrianBaris.length) { sedangKeluar = true; process.exit(0); }
+});
+
+// Bersihkan berkas temp basi (QR/stiker yang tertinggal lebih dari 1 jam).
+function hapusTempLama() {
+  try {
+    const dir = path.join(__dirname, 'temp');
+    if (!fs.existsSync(dir)) return;
+    const batas = Date.now() - 60 * 60 * 1000;
+    for (const f of fs.readdirSync(dir)) {
+      const p = path.join(dir, f);
+      try { if (fs.statSync(p).mtimeMs < batas) fs.unlinkSync(p); } catch (_) {}
+    }
+  } catch (_) {}
+}
 
 function kirimViaCloudAPI(phoneId, token, target, teks) {
   return new Promise((resolve, reject) => {
@@ -39,9 +100,10 @@ function kirimViaCloudAPI(phoneId, token, target, teks) {
       text: { body: teks }
     });
 
+    const versiApi = /^[a-zA-Z0-9.]+$/.test(process.env.WA_CLOUD_API_VERSION || '') ? process.env.WA_CLOUD_API_VERSION : 'v21.0';
     const req = https.request({
-      hostname: 'https://facebook.com',
-      path: '/v21.0/' + phoneId + '/messages',
+      hostname: 'graph.facebook.com',
+      path: '/' + versiApi + '/' + phoneId + '/messages',
       method: 'POST',
       headers: {
         'Authorization': 'Bearer ' + token,
@@ -74,14 +136,32 @@ function cetakHeader() {
   console.log(' [2] Opsi 2 : Info & Status Stiker (!s & !a)');
   console.log(' [3] Opsi 3 : Manajemen Grup Custom (Per-Grup)');
   console.log(' [4] Opsi 4 : J.A.R.V.I.S Assistant & Tools (No Key)');
-  console.log(' [5] Opsi 5 : Ganti / Tambah Akun WhatsApp');
-  console.log(' [6] Refresh Status Koneksi');
+  console.log(' [5] Opsi 5 : Spam Pesan Terkontrol (Delay Anti-Banned)');
+  console.log(' [6] Opsi 6 : Ganti / Tambah / Hapus Akun WhatsApp');
+  console.log(' [7] Refresh Status Koneksi');
+  console.log(' [8] Opsi 8 : Tools Bonus (Waktu, Terjemahan, Konversi, Base64, dll)');
+  console.log(' [9] Opsi 9 : ADB Console — perangkat sendiri via USB/WiFi debugging (lokal terminal)');
   console.log(' [0] Keluar');
   console.log('====================================================');
 }
 
+async function pilihAkunYangAda() {
+  const daftarAkun = daftarAkunSesi(SESSIONS_DIR);
+  if (!daftarAkun.length) {
+    console.log('ℹ️ Belum ada akun tersimpan.');
+    return null;
+  }
+  daftarAkun.forEach((nama, i) => {
+    console.log(' [' + (i + 1) + '] ' + nama + (nama === akunAktif ? ' (Aktif)' : ''));
+  });
+  const input = (await tanya('Pilih nomor akun (0 batal): ')).trim();
+  const idx = parseInt(input, 10);
+  if (isNaN(idx) || idx < 1 || idx > daftarAkun.length) return null;
+  return daftarAkun[idx - 1];
+}
+
 async function pilihAtauBuatAkun() {
-  const daftarAkun = fs.readdirSync(SESSIONS_DIR).filter(f => fs.statSync(path.join(SESSIONS_DIR, f)).isDirectory());
+  const daftarAkun = daftarAkunSesi(SESSIONS_DIR);
   if (daftarAkun.length === 1 && !akunAktif) return daftarAkun[0];
 
   console.log('\n====================================================');
@@ -100,25 +180,32 @@ async function pilihAtauBuatAkun() {
 }
 
 async function menuOpsi1() {
-  if (!statusBot.includes('ONLINE')) return console.log('\n⚠️ Tunggu sampai status ONLINE (pilih [6] untuk cek status).');
+  if (!statusBot.includes('ONLINE')) return console.log('\n⚠️ Tunggu sampai status ONLINE (pilih [7] untuk cek status).');
   console.log('\n--- [OPSI 1: KIRIM PESAN AMAN] ---');
   const target = await tanya('Nomor Tujuan (628xxx) / ID Grup : ');
-  const pesan = await tanya('Isi Pesan                       : ');
-  const jml = parseInt(await tanya('Jumlah Kirim (default 1)        : '), 10) || 1;
+  const pesan = await tanya('Isi Pesan (dukungan {a|b} acak)  : ');
+  const jml = Math.min(Math.max(parseInt(await tanya('Jumlah Kirim (default 1)        : '), 10) || 1, 1), 50);
   if (!target || !pesan) return;
+  if (!jidDariTarget(target)) return console.log('⚠️ Nomor tujuan tidak valid (perlu 9-15 digit, contoh 628123456789; awalan 08 otomatis jadi 62).');
 
   if (apiConfig) {
     console.log('⏳ Mengirim via WhatsApp Cloud API...');
+    let sukses = 0;
+    let gagalBeruntun = 0;
     for (let i = 1; i <= jml; i++) {
       try {
-        await kirimViaCloudAPI(apiConfig.phoneId, apiConfig.token, target.trim(), pesan.trim());
+        await kirimViaCloudAPI(apiConfig.phoneId, apiConfig.token, target.trim(), spinTeks(pesan.trim()));
+        sukses++;
+        gagalBeruntun = 0;
         console.log('[CLOUD API] (' + i + '/' + jml + ') Terkirim ke ' + target.trim());
       } catch (e) {
-        console.log('❌ Gagal kirim API:', e.message);
+        gagalBeruntun++;
+        console.log('❌ Gagal kirim API (' + i + '/' + jml + '):', e.message);
+        if (gagalBeruntun >= 3) { console.log('⏹️ Berhenti setelah 3 kegagalan berturut-turut.'); break; }
       }
       if (i < jml) await new Promise(r => setTimeout(r, 3000));
     }
-    console.log('✅ Selesai!');
+    console.log('✅ Selesai! ' + sukses + '/' + jml + ' pesan terkirim.');
   } else if (sock) {
     console.log('⏳ Mengirim...');
     await kirimPesanAman(sock, target.trim(), pesan.trim(), jml, console.log);
@@ -130,11 +217,12 @@ async function menuOpsi2() {
   console.log('\n--- [OPSI 2: STIKER & STIKER BERSUARA] ---');
   console.log(' • Balas / kirim FOTO dengan caption : !s');
   console.log(' • Balas / kirim VIDEO (<25 dtk)     : !a');
+  console.log(' • ffmpeg                            : ' + ((await cekFFmpeg()) ? '✅ terinstall' : '❌ TIDAK ditemukan — install: sudo apt install -y ffmpeg'));
 }
 
 async function menuOpsi3() {
   if (apiConfig) return console.log('\nℹ️ Fitur manajemen grup otomatis khusus untuk login mode QR / Pairing Code.');
-  if (!statusBot.includes('ONLINE')) return console.log('\n⚠️ Tunggu sampai status ONLINE (pilih [6] untuk cek status).');
+  if (!statusBot.includes('ONLINE')) return console.log('\n⚠️ Tunggu sampai status ONLINE (pilih [7] untuk cek status).');
   console.log('\n--- [OPSI 3: MANAJEMEN GRUP CUSTOM] ---');
   console.log('⏳ Mengambil daftar grup...');
   const gs = await Promise.race([
@@ -147,31 +235,54 @@ async function menuOpsi3() {
   if (!daftar.length) return console.log('Belum ada grup terdeteksi.');
 
   daftar.forEach((g, idx) => {
-    console.log(' [' + (idx + 1) + '] ' + g.group_name + ' | Aktif:' + (g.is_allowed ? 'YA' : 'TIDAK') + ' | Link:' + (g.anti_link ? 'ON' : 'OFF') + ' | Fwd:' + (g.anti_forward ? 'ON' : 'OFF') + ' | Virtex:' + (g.anti_virtex ? 'ON' : 'OFF') + ' | MaxWarn:' + g.max_warns);
+    console.log(' [' + (idx + 1) + '] ' + g.group_name + ' | Aktif:' + (g.is_allowed ? 'YA' : 'TIDAK') + ' | Link:' + (g.anti_link ? 'ON' : 'OFF') + ' | Channel:' + (g.anti_channel ? 'ON' : 'OFF') + ' | Fwd:' + (g.anti_forward ? 'ON' : 'OFF') + ' | Virtex:' + (g.anti_virtex ? 'ON' : 'OFF') + ' | Spam:' + (g.anti_spam ? 'ON' : 'OFF') + ' | Delete:' + (g.anti_delete ? 'ON' : 'OFF') + ' | Toxic:' + (g.anti_toxic ? 'ON' : 'OFF') + ' | MaxWarn:' + g.max_warns);
+    const kickAktif = [['kick_link', 'link'], ['kick_channel', 'channel'], ['kick_forward', 'forward'], ['kick_virtex', 'virtex'], ['kick_spam', 'spam'], ['kick_toxic', 'toxic'], ['kick_sticker', 'sticker'], ['kick_media', 'media'], ['kick_mention', 'mention'], ['kick_telp', 'telepon'], ['kick_emoji', 'emoji']].filter(([f]) => g[f]).map(([, n]) => n).join(', ') || '-';
+    const antiBaru = [['anti_sticker', 'sticker'], ['anti_media', 'media'], ['anti_mention', 'mention'], ['anti_telp', 'telepon'], ['anti_emoji', 'emoji']].filter(([f]) => g[f]).map(([, n]) => n).join(', ') || '-';
+    console.log('     ↳ AutoTerima:' + (g.auto_approve ? 'ON' : 'OFF') + ' | KickLangsung: ' + kickAktif + ' | AntiBaru: ' + antiBaru + ' | (atur lengkap via .penel di chat grup)');
   });
 
   const pilih = parseInt(await tanya('\nPilih nomor grup (0 batal): '), 10);
   if (!pilih || pilih < 1 || pilih > daftar.length) return;
 
   const g = daftar[pilih - 1];
+  const yn = (v, cur) => (v ? v === 'y' : cur);
   const aktif = (await tanya('Aktifkan Bot? (y/n) [' + (g.is_allowed ? 'y' : 'n') + ']: ')).toLowerCase();
   const link = (await tanya('Anti-Link? (y/n) [' + (g.anti_link ? 'y' : 'n') + ']: ')).toLowerCase();
+  const channel = (await tanya('Anti-Channel? (y/n) [' + (g.anti_channel ? 'y' : 'n') + ']: ')).toLowerCase();
   const fwd = (await tanya('Anti-Forward? (y/n) [' + (g.anti_forward ? 'y' : 'n') + ']: ')).toLowerCase();
   const vtx = (await tanya('Anti-Virtex? (y/n) [' + (g.anti_virtex ? 'y' : 'n') + ']: ')).toLowerCase();
+  const spam = (await tanya('Anti-Spam? (y/n) [' + (g.anti_spam ? 'y' : 'n') + ']: ')).toLowerCase();
+  const del = (await tanya('Anti-Delete? (y/n) [' + (g.anti_delete ? 'y' : 'n') + ']: ')).toLowerCase();
+  const toxic = (await tanya('Anti-Toxic? (y/n) [' + (g.anti_toxic ? 'y' : 'n') + ']: ')).toLowerCase();
+  const autoTerima = (await tanya('Auto-Terima Permintaan Gabung? (y/n) [' + (g.auto_approve ? 'y' : 'n') + ']: ')).toLowerCase();
   const warn = await tanya('Max Warn [' + g.max_warns + ']: ');
-  const bad = await tanya('Badwords [' + (g.badwords || '-') + ']: ');
-  const wel = await tanya('Welcome [' + g.welcome_msg + ']: ');
+  const bad = await tanya('Badwords (kosongkan utk tetap) [' + (g.badwords || '-') + ']: ');
+  const wel = await tanya('Welcome (Enter utk tetap) [' + g.welcome_msg + ']: ');
+  const leave = await tanya('Leave (Enter utk tetap) [' + (g.leave_msg || '') + ']: ');
 
+  const badwordsBaru = bad !== '' ? bad : g.badwords;
   updG(g.group_jid, {
-    is_allowed: aktif ? aktif === 'y' : g.is_allowed,
-    anti_link: link ? link === 'y' : g.anti_link,
-    anti_forward: fwd ? fwd === 'y' : g.anti_forward,
-    anti_virtex: vtx ? vtx === 'y' : g.anti_virtex,
-    max_warns: warn ? parseInt(warn, 10) : g.max_warns,
-    badwords: bad !== '' ? bad : g.badwords,
-    welcome_msg: wel !== '' ? wel : g.welcome_msg
+    is_allowed: yn(aktif, g.is_allowed),
+    anti_link: yn(link, g.anti_link),
+    anti_channel: yn(channel, g.anti_channel),
+    anti_forward: yn(fwd, g.anti_forward),
+    anti_virtex: yn(vtx, g.anti_virtex),
+    anti_spam: yn(spam, g.anti_spam),
+    anti_delete: yn(del, g.anti_delete),
+    anti_toxic: yn(toxic, g.anti_toxic),
+    auto_approve: yn(autoTerima, g.auto_approve),
+    max_warns: (() => { const n = parseInt(warn, 10); return warn && Number.isFinite(n) && n > 0 ? Math.min(n, 100) : g.max_warns; })(),
+    badwords: yn(toxic, g.anti_toxic) && !badwordsBaru ? 'anjing, babi, bangsat, kontol, memek, tolol, goblok' : badwordsBaru,
+    welcome_msg: wel !== '' ? wel : g.welcome_msg,
+    leave_msg: leave !== '' ? leave : g.leave_msg
   });
   console.log('✅ Pengaturan grup tersimpan!');
+}
+
+async function jalankanTranslateTerminal() {
+  const tujuan = ((await tanya('Bahasa tujuan [id]: ')).trim() || 'id').toLowerCase();
+  const teks = await tanya('Teks yang akan diterjemahkan: ');
+  if (teks) console.log('\n' + (await translateText(teks, tujuan)));
 }
 
 async function menuOpsi4Jarvis() {
@@ -182,9 +293,12 @@ async function menuOpsi4Jarvis() {
   console.log(' [4] Cek Cuaca Kota');
   console.log(' [5] Kalkulator Cepat');
   console.log(' [6] Buat QR Code di Terminal');
+  console.log(' [7] Waktu Sekarang (WIB/WITA/WIT)');
+  console.log(' [8] Terjemahan Teks (tanpa API key)');
+  console.log(' [9] Konversi Satuan / Suhu');
   console.log(' [0] Kembali');
 
-  const sub = (await tanya('Pilih sub-menu Jarvis [0-6]: ')).trim();
+  const sub = (await tanya('Pilih sub-menu Jarvis [0-9]: ')).trim();
   if (sub === '1') console.log('\n' + getSystemStatus());
   else if (sub === '2') console.log('\n' + (await getPublicIP()));
   else if (sub === '3') {
@@ -202,30 +316,292 @@ async function menuOpsi4Jarvis() {
       console.log('');
       qrcode.generate(t, { small: true });
     }
+  } else if (sub === '7') {
+    console.log('\n' + getWaktu());
+  } else if (sub === '8') {
+    await jalankanTranslateTerminal();
+  } else if (sub === '9') {
+    const k = await tanya('Konversi (contoh 10 km m / 100 c f / 1 jam detik): ');
+    if (k) console.log('\n' + konversiSatuan(k));
   }
 }
 
-async function menuOpsi5GantiAkun() {
-  const akunTujuan = await pilihAtauBuatAkun();
-  if (akunTujuan === akunAktif) return console.log('ℹ️ Akun "' + akunTujuan + '" sudah aktif.');
+async function menuOpsi5Spam() {
+  if (apiConfig) return console.log('\nℹ️ Fitur spam hanya untuk login mode QR / Pairing Code, bukan Cloud API.');
+  if (!statusBot.includes('ONLINE')) return console.log('\n⚠️ Tunggu sampai status ONLINE (pilih [7] untuk cek status).');
+  console.log('\n--- [OPSI 5: SPAM PESAN TERKONTROL] ---');
+  console.log('Tips: gunakan format {halo|hai|hei} agar isi pesan bervariasi acak. Tekan Ctrl+C sekali untuk menghentikan spam (bot tetap jalan), Ctrl+C lagi untuk keluar. Di grup: .stopspam');
+  const target = (await tanya('Nomor Tujuan (628xxx) / ID Grup : ')).trim();
+  if (!target) return;
 
-  console.log('\n🔄 Beralih ke akun "' + akunTujuan + '"...');
+  const mode = (await tanya('Mode [1=satu pesan sama, 2=bergilir dari daftar] (default 1): ')).trim();
+  const daftarPesan = [];
+  if (mode === '2') {
+    console.log('Masukkan pesan satu per baris, baris kosong untuk selesai:');
+    for (let i = 1; i <= 20; i++) {
+      const baris = (await tanya(`  Pesan ${i}: `)).trim();
+      if (!baris) break;
+      daftarPesan.push(baris);
+    }
+  } else {
+    const satu = (await tanya('Isi Pesan : ')).trim();
+    if (satu) daftarPesan.push(satu);
+  }
+  if (!daftarPesan.length) return console.log('⚠️ Tidak ada pesan, dibatalkan.');
+
+  const jumlah = parseInt(await tanya('Jumlah Kirim (default 10, maks 100): '), 10) || 10;
+  const delayMin = parseInt(await tanya('Delay Min antar pesan (dtk, default 3): '), 10) || 3;
+  const delayMax = parseInt(await tanya('Delay Max antar pesan (dtk, default 8): '), 10) || 8;
+  const dMin = Math.min(Math.max(delayMin, 2), 60);
+  const dMax = Math.min(Math.max(delayMax, dMin), 120);
+  const jmlTotal = Math.min(Math.max(jumlah, 1), 100);
+  const estimasi = Math.round(jmlTotal * ((dMin + dMax) / 2));
+
+  console.log(`\n🎯 Target: ${target} | Jumlah: ${jmlTotal}x | Mode pesan: ${daftarPesan.length} bergilir | Delay: ${dMin}–${dMax} dtk | Estimasi: ±${estimasi} detik`);
+  const yakin = (await tanya('Ketik YA untuk mulai spam: ')).trim().toUpperCase();
+  if (yakin !== 'YA') return console.log('ℹ️ Dibatalkan.');
+
+  const terkirim = await kirimSpam(sock, target, daftarPesan, { jumlah: jmlTotal, delayMin: dMin, delayMax: dMax, log: console.log });
+  console.log(`✅ Selesai! ${terkirim}/${jmlTotal} pesan terkirim.`);
+}
+
+async function menuOpsi8Bonus() {
+  console.log('\n--- [OPSI 8: TOOLS BONUS] ---');
+  console.log(' [1] Waktu Sekarang (WIB/WITA/WIT)');
+  console.log(' [2] Ping Internet (ukur kecepatan respons API IP)');
+  console.log(' [3] Base64 Encode');
+  console.log(' [4] Base64 Decode');
+  console.log(' [5] Terjemahan Teks');
+  console.log(' [6] Konversi Satuan / Suhu');
+  console.log(' [7] Fakta Acak');
+  console.log(' [8] Quote Inspiratif Acak');
+  console.log(' [9] Info IP (ISP/Kota/Negara) — kosong = IP server ini');
+  console.log(' [0] Kembali');
+
+  const sub = (await tanya('Pilih tools bonus [0-9]: ')).trim();
+  if (sub === '1') console.log('\n' + getWaktu());
+  else if (sub === '2') {
+    const t0 = Date.now();
+    console.log('\n' + (await getPublicIP()) + '\n⏱️ Respons dalam ' + (Date.now() - t0) + ' ms');
+  } else if (sub === '3') {
+    const t = await tanya('Teks untuk di-encode: ');
+    if (t) console.log('\n' + encodeBase64(t));
+  } else if (sub === '4') {
+    const t = await tanya('Kode Base64 untuk di-decode: ');
+    if (t) console.log('\n' + decodeBase64(t));
+  } else if (sub === '5') {
+    await jalankanTranslateTerminal();
+  } else if (sub === '6') {
+    const k = await tanya('Konversi (contoh 10 km m / 100 c f / 2 kg g): ');
+    if (k) console.log('\n' + konversiSatuan(k));
+  } else if (sub === '7') console.log('\n' + getFakta());
+  else if (sub === '8') console.log('\n' + getQuote());
+  else if (sub === '9') {
+    const t = await tanya('IP/domain (Enter = IP server ini): ');
+    console.log('\n' + (await getIpInfo(t.trim())));
+  }
+}
+
+async function menuOpsi9Adb() {
+  console.log('\n--- [OPSI 9: ADB CONSOLE (PERANGKAT SENDIRI)] ---');
+  console.log('ℹ️ Hanya lewat terminal lokal ini (tidak tersedia via chat WhatsApp),');
+  console.log('   untuk perangkat yang USB/WiFi debugging-nya diizinkan di perangkat itu sendiri.');
+  const cek = await cekAdb();
+  if (!cek.ada) {
+    console.log('❌ adb tidak ditemukan: ' + cek.pesan);
+    console.log('   Install — Linux: sudo apt install -y adb | Termux: pkg install android-tools');
+    console.log('   atau taruh platform-tools di PATH / set env ADB_PATH ke binary adb.');
+    return;
+  }
+  console.log('✅ ' + cek.versi);
+
+  let daftar;
+  try { daftar = await daftarPerangkat(); }
+  catch (e) { return console.log('❌ Gagal menjalankan adb devices: ' + e.message); }
+  const siap = daftar.filter((p) => p.state === 'device');
+  if (!siap.length) {
+    console.log('⚠️ Belum ada perangkat authorized.');
+    console.log('   Hubungkan via USB, aktifkan "USB debugging" di opsi developer, lalu ketuk Izinkan di perangkat.');
+    console.log('   (Alternatif WiFi: nyalakan WiFi debugging di HP/OS yang mendukung, atau `adb tcpip 5555` via USB sekali.)');
+    daftar.forEach((p) => console.log('   • ' + p.serial + ' — ' + p.state + (p.model ? ' (' + p.model + ')' : '')));
+    return;
+  }
+  siap.forEach((p, i) => console.log(' [' + (i + 1) + '] ' + p.serial + (p.model ? ' — ' + p.model : '') + (p.product ? ' (' + p.product + ')' : '')));
+  const pilih = parseInt(await tanya('Pilih perangkat [0 batal]: '), 10);
+  if (!pilih || pilih < 1 || pilih > siap.length) return;
+  const serial = siap[pilih - 1].serial;
+
+  console.log('\nPerangkat: ' + serial);
+  console.log(' [1] Info perangkat (model, Android, baterai)');
+  console.log(' [2] Screenshot layar (simpan ke hasil_adb/)');
+  console.log(' [3] Install APK dari file lokal');
+  console.log(' [4] Push file ke perangkat');
+  console.log(' [5] Pull file dari perangkat');
+  console.log(' [6] Jalankan perintah shell di perangkat');
+  console.log(' [7] Uninstall aplikasi (nama paket)');
+  console.log(' [8] Reboot perangkat');
+  console.log(' [0] Kembali');
+  const sub = (await tanya('Pilih aksi ADB [0-8]: ')).trim();
+
+  const konfirmasi = async (label) => (await tanya(label + ' — ketik YA untuk lanjut: ')).trim().toUpperCase() === 'YA';
+  const jalankanAksi = async (label, fn) => {
+    try { console.log('\n' + (await fn())); }
+    catch (e) { console.log('❌ ' + label + ' gagal: ' + String(e.stderr || e.message || e).trim().split('\n')[0]); }
+  };
+
+  if (sub === '1') {
+    await jalankanAksi('Info perangkat', async () => {
+      const i = await ambilInfoPerangkat(serial);
+      return [
+        '📱 *Info Perangkat*',
+        '• Model   : ' + (i.model || '-'),
+        '• Android : ' + (i.android || '-') + (i.sdk ? ' (SDK ' + i.sdk + ')' : ''),
+        '• Serial  : ' + (i.serialNo || serial),
+        '• Baterai : ' + (i.baterai || '-')
+      ].join('\n');
+    });
+  } else if (sub === '2') {
+    await jalankanAksi('Screenshot', async () => {
+      const f = await screenshot(serial, path.join(__dirname, 'hasil_adb'));
+      return '✅ Screenshot tersimpan: ' + f + ' (' + Math.round(fs.statSync(f).size / 1024) + ' KB)';
+    });
+  } else if (sub === '3') {
+    const apk = (await tanya('Path file .apk lokal: ')).trim();
+    if (apk && (await konfirmasi('Install ' + path.basename(apk) + ' ke ' + serial + '?'))) {
+      await jalankanAksi('Install APK', async () => '✅ ' + (await installApk(serial, apk)));
+    }
+  } else if (sub === '4') {
+    const lokal = (await tanya('Path file lokal: ')).trim();
+    const remote = (await tanya('Path tujuan di perangkat [/sdcard/Download/]: ')).trim() || '/sdcard/Download/';
+    const tujuan = remote.endsWith('/') && lokal ? remote + path.basename(lokal) : remote;
+    if (lokal && (await konfirmasi('Push ke ' + tujuan + '?'))) {
+      await jalankanAksi('Push file', async () => '✅ ' + (await pushFile(serial, lokal, tujuan)));
+    }
+  } else if (sub === '5') {
+    const remote = (await tanya('Path file di perangkat: ')).trim();
+    const lokal = (await tanya('Path tujuan lokal [hasil_adb/]: ')).trim() || path.join(__dirname, 'hasil_adb', path.basename(remote));
+    if (remote && (await konfirmasi('Pull ' + remote + ' ke ' + lokal + '?'))) {
+      await jalankanAksi('Pull file', async () => '✅ ' + (await pullFile(serial, remote, lokal)));
+    }
+  } else if (sub === '6') {
+    const cmd = (await tanya('Perintah shell (maks 500 karakter): ')).trim();
+    if (cmd && (await konfirmasi('Jalankan di perangkat: ' + cmd))) {
+      await jalankanAksi('Shell', async () => '🖥️ Hasil:\n' + ((await shellPerangkat(serial, cmd)) || '(tanpa output)'));
+    }
+  } else if (sub === '7') {
+    const paket = (await tanya('Nama paket aplikasi (contoh com.example.app): ')).trim();
+    if (!namaPaketValid(paket)) return console.log('⚠️ Nama paket tidak valid.');
+    if (await konfirmasi('Uninstall paket ' + paket + ' dari ' + serial + '?')) {
+      await jalankanAksi('Uninstall', async () => '✅ ' + (await uninstallPaket(serial, paket)));
+    }
+  } else if (sub === '8') {
+    if (await konfirmasi('Reboot perangkat ' + serial + '?')) {
+      await jalankanAksi('Reboot', async () => { await rebootPerangkat(serial); return '✅ Perangkat direboot.'; });
+    }
+  }
+}
+
+// Tutup soket & reset state login agar start() berikutnya yang mengambil alih.
+function resetKeLoginBaru() {
   sedangGantiAkun = true;
+  generasiSoket++;
   menuSudahJalan = false;
   metodeLogin = null;
   nomorPairing = null;
   sudahMintaKode = false;
   apiConfig = null;
+  percobaanSambung = 0;
   statusBot = 'Menghubungkan...';
-
+  if (timerSambungUlang) { clearTimeout(timerSambungUlang); timerSambungUlang = null; }
   if (sock) {
     try { sock.end(undefined); } catch (_) {}
     sock = null;
   }
+}
 
+async function beralihAkun(akunTujuan) {
+  console.log('\n🔄 Beralih ke akun "' + akunTujuan + '"...');
+  resetKeLoginBaru();
   akunAktif = akunTujuan;
-  sedangGantiAkun = false;
   await start();
+  sedangGantiAkun = false;
+}
+
+// Mengembalikan true bila loop menu lama harus berhenti (start() sudah
+// menjalankan loop baru); false bila cukup kembali ke menu yang sama.
+async function menuHapusAkun() {
+  console.log('\n--- [OPSI 6: HAPUS AKUN] ---');
+  const target = await pilihAkunYangAda();
+  if (!target) return false;
+
+  const aktif = target === akunAktif;
+  console.log('⚠️ Folder sesi "' + target + '" akan dihapus PERMANEN' + (aktif ? ' dan akun ini sedang aktif (bot akan beralih ke akun lain / login baru)' : '') + '.');
+  const konfirmasi = (await tanya('Ketik nama akun "' + target + '" untuk konfirmasi hapus: ')).trim();
+  if (konfirmasi !== target) {
+    console.log('ℹ️ Konfirmasi tidak cocok, penghapusan dibatalkan.');
+    return false;
+  }
+
+  if (aktif) {
+    resetKeLoginBaru();
+    akunAktif = null;
+    try {
+      hapusAkunSesi(SESSIONS_DIR, target);
+      console.log('🗑️ Akun "' + target + '" terhapus. Pilih akun lain atau buat baru:');
+    } catch (e) {
+      console.log('❌ Gagal menghapus akun "' + target + '": ' + e.message);
+    }
+    await start();
+    sedangGantiAkun = false;
+    return true;
+  }
+
+  try {
+    hapusAkunSesi(SESSIONS_DIR, target);
+    console.log('🗑️ Akun "' + target + '" terhapus permanen.');
+  } catch (e) {
+    console.log('❌ Gagal menghapus akun "' + target + '": ' + e.message);
+  }
+  return false;
+}
+
+// Mengembalikan true bila akun berganti (loopMenu lama berhenti, loop baru
+// dijalankan start()); false bila batal/tidak berubah (menu lanjut seperti biasa).
+async function menuOpsi6GantiAkun() {
+  console.log('\n--- [OPSI 6: GANTI / TAMBAH / HAPUS AKUN] ---');
+  console.log(' [1] Ganti ke akun lain (yang sudah ada)');
+  console.log(' [2] Tambah akun baru');
+  console.log(' [3] Hapus akun (permanen)');
+  console.log(' [0] Kembali');
+
+  const sub = (await tanya('Pilih sub-menu akun [0-3]: ')).trim();
+  if (sub === '1') {
+    const akunTujuan = await pilihAkunYangAda();
+    if (!akunTujuan) return false;
+    if (akunTujuan === akunAktif) {
+      console.log('ℹ️ Akun "' + akunTujuan + '" sudah aktif.');
+      return false;
+    }
+    await beralihAkun(akunTujuan);
+    return true;
+  }
+  if (sub === '2') {
+    const input = (await tanya('Nama akun baru: ')).trim();
+    const akunTujuan = input.replace(/[^a-zA-Z0-9_-]/g, '_');
+    if (!akunTujuan) {
+      console.log('ℹ️ Nama akun kosong, dibatalkan.');
+      return false;
+    }
+    if (akunTujuan === akunAktif) {
+      console.log('ℹ️ Akun "' + akunTujuan + '" sudah aktif.');
+      return false;
+    }
+    if (daftarAkunSesi(SESSIONS_DIR).includes(akunTujuan)) console.log('ℹ️ Akun "' + akunTujuan + '" sudah ada, beralih ke akun tersebut.');
+    await beralihAkun(akunTujuan);
+    return true;
+  }
+  if (sub === '3') return menuHapusAkun();
+  return false;
 }
 
 async function loopMenu() {
@@ -233,31 +609,51 @@ async function loopMenu() {
   menuSudahJalan = true;
   while (menuSudahJalan) {
     cetakHeader();
-    const pilihan = (await tanya('Pilih menu [0-6]: ')).trim();
+    const pilihan = (await tanya('Pilih menu [0-9]: ')).trim();
+    try {
     if (pilihan === '1') await menuOpsi1();
     else if (pilihan === '2') await menuOpsi2();
     else if (pilihan === '3') await menuOpsi3();
     else if (pilihan === '4') await menuOpsi4Jarvis();
-    else if (pilihan === '5') {
-      await menuOpsi5GantiAkun();
-
-break;
-} else if (pilihan === '6') continue;
-else if (pilihan === '0') process.exit(0);
+    else if (pilihan === '5') await menuOpsi5Spam();
+    else if (pilihan === '6') {
+      // Hanya berhenti bila akun benar-benar berganti (loop baru jalan via
+      // start()); bila batal/sama/hapus akun non-aktif, menu lama lanjut.
+      if (await menuOpsi6GantiAkun()) break;
+    }     else if (pilihan === '7') continue;
+    else if (pilihan === '8') await menuOpsi8Bonus();
+    else if (pilihan === '9') await menuOpsi9Adb();
+    else if (pilihan === '0') await tutupBersih('menu keluar');
+    } catch (e) {
+      console.log('❌ Menu gagal dijalankan:', e.message);
+    }
 }
 }
 async function start() {
+hapusTempLama();
+const gen = ++generasiSoket;
 if (!akunAktif) akunAktif = await pilihAtauBuatAkun();
+if (gen !== generasiSoket) return;
 const sessionPath = path.join(SESSIONS_DIR, akunAktif);
 if (!fs.existsSync(sessionPath)) fs.mkdirSync(sessionPath, { recursive: true });
 const apiConfigPath = path.join(sessionPath, 'api_config.json');
 if (fs.existsSync(apiConfigPath)) {
+try {
 apiConfig = JSON.parse(fs.readFileSync(apiConfigPath, 'utf8'));
+if (!apiConfig.phoneId || !apiConfig.token) throw new Error('phoneId/token kosong');
+} catch (e) {
+console.log('⚠️ api_config.json untuk akun [' + akunAktif + '] rusak/kosong (' + e.message + '), diabaikan. Login ulang dengan QR/Pairing.');
+try { fs.unlinkSync(apiConfigPath); } catch (_) {}
+apiConfig = null;
+}
+if (apiConfig) {
 statusBot = 'ONLINE (WhatsApp Cloud API) ✅';
 loopMenu();
 return;
 }
+}
 const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
+if (gen !== generasiSoket) return;
 perluLoginBaru = !state.creds.registered;
 if (perluLoginBaru && !metodeLogin) {
 console.log('\n====================================================');
@@ -271,6 +667,13 @@ metodeLogin = (await tanya('Pilih metode [1, 2, atau 3]: ')).trim();
 if (metodeLogin === '3') {
 const phoneId = (await tanya('Masukkan Phone Number ID (dari Meta Developer) : ')).trim();
 const token = (await tanya('Masukkan Access Token WhatsApp API              : ')).trim();
+if (gen !== generasiSoket) return;
+if (!phoneId || !token) {
+console.log('❌ Phone Number ID / Token kosong. Setup Cloud API dibatalkan — ulangi dengan memilih media QR/Pairing atau jalankan lagi.');
+metodeLogin = null;
+loopMenu();
+return;
+}
 apiConfig = { phoneId, token };
 fs.writeFileSync(apiConfigPath, JSON.stringify(apiConfig, null, 2));
 statusBot = 'ONLINE (WhatsApp Cloud API) ✅';
@@ -279,11 +682,17 @@ loopMenu();
 return;
 } else if (metodeLogin === '2') {
 const inputNo = await tanya('Masukkan Nomor WA Bot (awalan 62, contoh 628123456789): ');
-nomorPairing = inputNo.replace(/[^0-9]/g, '');
+nomorPairing = normalisasiNomor(inputNo);
+if (nomorPairing.length < 9 || nomorPairing.length > 15) {
+console.log('⚠️ Nomor pairing tidak valid (' + inputNo.trim() + ') — beralih ke Scan QR Code. Nomor harus 9-15 digit.');
+nomorPairing = null;
+metodeLogin = '1';
+}
 } else {
 metodeLogin = '1';
 }
 }
+if (gen !== generasiSoket) return;
 sock = makeWASocket({
 auth: state,
 logger: pino({ level: 'silent' }),
@@ -297,8 +706,9 @@ sock.ev.on('creds.update', saveCreds);
 if (!perluLoginBaru) {
 loopMenu();
 }
+const soketIni = sock;
 sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
-if (sedangGantiAkun) return;
+if (gen !== generasiSoket || sedangGantiAkun) return;
 if (qr && perluLoginBaru) {
 if (metodeLogin === '1') {
 console.log('\n📷 Scan QR Code untuk akun [' + akunAktif + ']:\n');
@@ -307,7 +717,7 @@ qrcode.generate(qr, { small: true });
 sudahMintaKode = true;
 setTimeout(async () => {
 try {
-const code = await sock.requestPairingCode(nomorPairing);
+const code = await soketIni.requestPairingCode(nomorPairing);
 const formatted = code?.match(/.{1,4}/g)?.join('-') || code;
 console.log('\n====================================================');
 console.log(' 🔑 KODE PAIRING (' + akunAktif + ') : ' + formatted);
@@ -320,11 +730,28 @@ sudahMintaKode = false;
 }
 }
 if (connection === 'close') {
-if (sedangGantiAkun) return;
-statusBot = 'Terputus (Menyambung ulang...)';
+if (gen !== generasiSoket || sedangGantiAkun) return;
 sudahMintaKode = false;
-if (lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut) start();
+if (lastDisconnect?.error?.output?.statusCode === DisconnectReason.loggedOut) {
+statusBot = 'SESI BERAKHIR (logout) — pilih [6] Ganti/Tambah Akun untuk login ulang';
+console.log('\n⚠️ Sesi akun [' + akunAktif + '] sudah logout dari WhatsApp. Pilih menu [6] untuk login ulang. (Folder sesi tidak dihapus otomatis.)');
+loopMenu();
+} else {
+percobaanSambung++;
+const jedaSambung = Math.min(2000 * 2 ** (percobaanSambung - 1), 30000);
+statusBot = 'Terputus (menyambung ulang dalam ' + Math.round(jedaSambung / 1000) + ' dtk...)';
+console.log('🔌 Koneksi terputus, menyambung ulang dalam ' + Math.round(jedaSambung / 1000) + ' detik (percobaan ' + percobaanSambung + ')...');
+if (timerSambungUlang) clearTimeout(timerSambungUlang);
+timerSambungUlang = setTimeout(() => {
+timerSambungUlang = null;
+if (gen !== generasiSoket || sedangGantiAkun) return;
+try { soketIni.end(undefined); } catch (_) {}
+start().catch((e) => console.log('❌ Gagal menyambung ulang:', e.message));
+}, jedaSambung);
+}
 } else if (connection === 'open') {
+if (timerSambungUlang) { clearTimeout(timerSambungUlang); timerSambungUlang = null; }
+percobaanSambung = 0;
 statusBot = 'ONLINE ✅';
 if (perluLoginBaru) {
 perluLoginBaru = false;
@@ -333,15 +760,32 @@ loopMenu();
 }
 }
 });
-sock.ev.on('group-participants.update', (u) => prosesMemberGrup(sock, u));
-sock.ev.on('messages.update', (u) => prosesPesanDihapus(sock, u));
+sock.ev.on('group-participants.update', (u) => {
+if (gen !== generasiSoket) return;
+invalidasiMetadataGrup(u.id);
+prosesMemberGrup(soketIni, u).catch((e) => console.log('[OPSI 3] Gagal proses member grup:', e.message));
+});
+sock.ev.on('group.join-request', (u) => {
+if (gen !== generasiSoket) return;
+prosesPermintaanGabung(soketIni, u).catch((e) => console.log('[OPSI 3] Gagal proses permintaan gabung:', e.message));
+});
+sock.ev.on('messages.update', (u) => {
+if (gen !== generasiSoket) return;
+prosesPesanDihapus(soketIni, u).catch((e) => console.log('[OPSI 3] Gagal proses anti-delete:', e.message));
+});
 sock.ev.on('messages.upsert', async ({ messages }) => {
+if (gen !== generasiSoket) return;
 for (const m of messages) {
 if (!m.message || m.key.fromMe) continue;
-if (await prosesGrup(sock, m, () => {})) continue;
-if (await prosesStiker(sock, m, () => {})) continue;
-if (await prosesJarvis(sock, m, () => {})) continue;
+try {
+if (await prosesGrup(soketIni, m, console.log)) continue;
+if (await prosesStiker(soketIni, m, console.log)) continue;
+if (await prosesJarvis(soketIni, m, console.log)) continue;
+if (await prosesSpam(soketIni, m, console.log)) continue;
+} catch (e) {
+console.log('[ERROR] Gagal memproses pesan dari ' + (m.key.remoteJid || '?') + ':', e.message);
+}
 }
 });
 }
-start();
+start().catch((e) => { console.error('❌ Gagal memulai bot:', e.message); process.exitCode = 1; });

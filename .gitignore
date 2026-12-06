@@ -5,5 +5,13 @@ sessions/*
 sesi_wa/
 auth_info/
 temp/
+hasil_adb/
 groups_config.json
+groups_config.json.korup-*.bak
+groups_config.json.tmp
+.env
 *.log
+# JANGAN PERNAH UPLOAD sesi login / perangkat yang sudah tertaut:
+wa-sesi-pribadi/
+api_config.json
+creds.json

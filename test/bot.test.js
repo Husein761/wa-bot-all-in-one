@@ -1,0 +1,234 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+process.env.WA_GROUPS_CONFIG = path.join(os.tmpdir(), 'wa-bot-test-groups-' + process.pid + '.json');
+try { fs.unlinkSync(process.env.WA_GROUPS_CONFIG); } catch (_) {}
+
+const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, daftarAkunSesi, hapusAkunSesi } = require('../util');
+const { kirimPesanAman } = require('../opsi1_pesan');
+const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
+const { loadG, getG, updG, ambilMetadataGrup, invalidasiMetadataGrup } = require('../opsi3_grup');
+const { kirimSpam, prosesSpam, adaSpamAktif } = require('../opsi5_spam');
+const { uraiDaftarPerangkat, serialValid, namaPaketValid, cekAdb } = require('../opsi9_adb');
+
+function sockPalsu(extra = {}) {
+  const sent = [];
+  return {
+    sent,
+    sendPresenceUpdate: async () => {},
+    sendMessage: async (jid, payload, opts) => {
+      sent.push({ jid, payload, opts });
+      return { key: { id: 'KEY1', remoteJid: jid } };
+    },
+    groupMetadata: async () => ({
+      subject: 'Grup Uji',
+      participants: [
+        { id: '628111@s.whatsapp.net', admin: 'admin' },
+        { id: '628222@s.whatsapp.net' }
+      ]
+    }),
+    ...extra
+  };
+}
+
+test('normalisasi nomor Indonesia & validasi JID', () => {
+  assert.equal(normalisasiNomor('0812-3456-789'), '628123456789');
+  assert.equal(normalisasiNomor('+62 812 3456 789'), '628123456789');
+  assert.equal(normalisasiNomor('8123456789'), '628123456789');
+  assert.equal(jidDariTarget('628123456789'), '628123456789@s.whatsapp.net');
+  assert.equal(jidDariTarget('120363@g.us'), '120363@g.us');
+  assert.equal(jidDariTarget('123'), null);
+  assert.equal(jidDariTarget(''), null);
+});
+
+test('spinTeks memilih salah satu opsi', () => {
+  assert.equal(spinTeks('{halo} dunia'), 'halo dunia');
+  for (let i = 0; i < 20; i++) assert.ok(['halo', 'hai', 'hei'].includes(spinTeks('{halo|hai|hei}')));
+});
+
+test('filter log libsignal: baris rutin disaring, baris lain lolos', () => {
+  assert.ok(logLibsignalRutin('Closing session'));
+  assert.ok(logLibsignalRutin('Opening session'));
+  assert.ok(logLibsignalRutin('Session already closed'));
+  assert.ok(logLibsignalRutin('Closing open session in favor of incoming prekey bundle'));
+  assert.ok(!logLibsignalRutin('Koneksi terputus, menyambung ulang'));
+  assert.ok(!logLibsignalRutin('Closing sessionXYZ'));
+  assert.ok(!logLibsignalRutin(''));
+  assert.ok(!logLibsignalRutin(null));
+});
+
+test('daftar & hapus akun sesi: hanya folder, traversal & bukan-folder ditolak', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-bot-akun-'));
+  try {
+    fs.mkdirSync(path.join(root, 'akun_b'));
+    fs.mkdirSync(path.join(root, 'akun_a'));
+    fs.writeFileSync(path.join(root, 'akun_a', 'creds.json'), '{}');
+    fs.writeFileSync(path.join(root, 'file.txt'), 'bukan akun');
+
+    assert.deepEqual(daftarAkunSesi(root), ['akun_a', 'akun_b']);
+    assert.deepEqual(daftarAkunSesi(path.join(root, 'tidak-ada')), []);
+
+    assert.equal(hapusAkunSesi(root, 'akun_a'), true);
+    assert.ok(!fs.existsSync(path.join(root, 'akun_a')));
+    assert.deepEqual(daftarAkunSesi(root), ['akun_b']);
+
+    assert.throws(() => hapusAkunSesi(root, '../luar'), /tidak valid/);
+    assert.throws(() => hapusAkunSesi(root, 'akun_b/creds'), /tidak valid/);
+    assert.throws(() => hapusAkunSesi(root, ''), /tidak valid/);
+    assert.throws(() => hapusAkunSesi(root, '..'), /tidak valid/);
+    assert.throws(() => hapusAkunSesi(root, 'tidak_ada'), /tidak ditemukan/);
+    assert.throws(() => hapusAkunSesi(root, 'file.txt'), /bukan folder/);
+    assert.ok(fs.existsSync(path.join(root, 'file.txt')), 'file bukan folder tidak boleh terhapus');
+    assert.ok(fs.existsSync(path.join(root, 'akun_b')), 'akun lain tidak boleh ikut terhapus');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('kalkulator aman: aritmetika, fungsi, dan input berbahaya ditolak', () => {
+  assert.match(hitungMatematika('25 * 4 + 10'), /= \*110\*/);
+  assert.match(hitungMatematika('(2 + 3) * 4'), /= \*20\*/);
+  assert.match(hitungMatematika('2**3**2'), /= \*512\*/);
+  assert.match(hitungMatematika('sqrt(16) + abs(-2)'), /= \*6\*/);
+  assert.match(hitungMatematika('1,5 * 2'), /= \*3\*/);
+  assert.match(hitungMatematika('10 / 0'), /tidak valid/);
+  assert.match(hitungMatematika('process.exit()'), /tidak valid/);
+  assert.match(hitungMatematika('1; globalThis'), /tidak valid/);
+  assert.match(hitungMatematika(''), /terlalu panjang|Contoh/);
+});
+
+test('konversi satuan & suhu', () => {
+  assert.match(konversiSatuan('10 km m'), /10\.000 m/);
+  assert.match(konversiSatuan('100 c f'), /212 f/);
+  assert.match(konversiSatuan('0 c k'), /273,15 k/);
+  assert.match(konversiSatuan('1 jam detik'), /3\.600 detik/);
+  assert.match(konversiSatuan('2 kg g'), /2\.000 g/);
+  assert.match(konversiSatuan('10 km kg'), /tidak dikenal/);
+  assert.match(konversiSatuan('halo'), /Format salah/);
+});
+
+test('base64 roundtrip & fakta', () => {
+  assert.equal(encodeBase64('halo dunia'), '🔐 *Base64:* aGFsbyBkdW5pYQ==');
+  assert.equal(decodeBase64('aGFsbyBkdW5pYQ=='), '🔓 *Hasil decode:* halo dunia');
+  assert.match(decodeBase64('!!! bukan base64 !!!'), /Bukan Base64 yang valid/);
+  assert.ok(getFakta().length > 10);
+});
+
+test('kirimPesanAman: terkirim, spin, retry sekali, nomor invalid ditolak', async () => {
+  const sock = sockPalsu();
+  const terkirim = await kirimPesanAman(sock, '08123456789', '{halo} dunia', 3, () => {}, { tanpaDelay: true });
+  assert.equal(terkirim, 3);
+  assert.equal(sock.sent.length, 3);
+  assert.equal(sock.sent[0].jid, '628123456789@s.whatsapp.net');
+  assert.equal(sock.sent[0].payload.text, 'halo dunia');
+
+  assert.equal(await kirimPesanAman(sockPalsu(), '123', 'halo', 1, () => {}, { tanpaDelay: true }), 0);
+
+  let percobaan = 0;
+  const sockRetry = sockPalsu({
+    sendMessage: async () => { percobaan++; if (percobaan === 1) throw new Error('gagal sesaat'); return {}; }
+  });
+  assert.equal(await kirimPesanAman(sockRetry, '628123456789', 'halo', 1, () => {}, { tanpaDelay: true }), 1);
+  assert.equal(percobaan, 2);
+});
+
+test('config grup: default OFF, tersimpan, dan file korup dicadangkan', () => {
+  const g = getG('123@g.us', 'Grup Uji');
+  assert.equal(g.is_allowed, true);
+  assert.equal(g.anti_link, false);
+  updG('123@g.us', { anti_link: true });
+  assert.equal(loadG()['123@g.us'].anti_link, true);
+  assert.ok(JSON.parse(fs.readFileSync(process.env.WA_GROUPS_CONFIG, 'utf8'))['123@g.us']);
+
+  fs.writeFileSync(process.env.WA_GROUPS_CONFIG, '{rusak');
+  const masaDepan = new Date(Date.now() + 5000);
+  fs.utimesSync(process.env.WA_GROUPS_CONFIG, masaDepan, masaDepan);
+  assert.deepEqual(loadG(), {});
+  const cadangan = fs.readdirSync(path.dirname(process.env.WA_GROUPS_CONFIG))
+    .filter((f) => f.startsWith(path.basename(process.env.WA_GROUPS_CONFIG) + '.korup-'));
+  assert.ok(cadangan.length >= 1, 'file .bak korup harus dibuat');
+});
+
+test('cache metadata grup memanggil jaringan hanya sekali (dalam TTL)', async () => {
+  let panggilan = 0;
+  const sock = sockPalsu({
+    groupMetadata: async () => { panggilan++; return { subject: 'Grup Uji', participants: [] }; }
+  });
+  await ambilMetadataGrup(sock, '999@g.us');
+  await ambilMetadataGrup(sock, '999@g.us');
+  assert.equal(panggilan, 1);
+  invalidasiMetadataGrup('999@g.us');
+  await ambilMetadataGrup(sock, '999@g.us');
+  assert.equal(panggilan, 2);
+});
+
+test('perintah Jarvis di chat: !base64, !konversi, !fakta', async () => {
+  const sock = sockPalsu();
+  const buatMsg = (conversation) => ({ key: { remoteJid: '628123@s.whatsapp.net' }, message: { conversation } });
+  assert.equal(await prosesJarvis(sock, buatMsg('!base64 halo')), true);
+  assert.match(sock.sent.at(-1).payload.text, /aGFsbw==/);
+  assert.equal(await prosesJarvis(sock, buatMsg('!konversi 10 km m')), true);
+  assert.match(sock.sent.at(-1).payload.text, /10\.000 m/);
+  assert.equal(await prosesJarvis(sock, buatMsg('!fakta')), true);
+  assert.match(sock.sent.at(-1).payload.text, /Fakta Acak/);
+  assert.equal(await prosesJarvis(sock, buatMsg('halo biasa')), false);
+});
+
+test('spam bisa dihentikan di tengah jalan dengan .stopspam', async () => {
+  const sock = sockPalsu();
+  const grup = '120363@g.us';
+  const pengirim = '628111@s.whatsapp.net';
+  const msgSpam = {
+    key: { remoteJid: grup, participant: pengirim },
+    message: { conversation: '.spam 25 pesan uji anti macet' }
+  };
+  const jalan = prosesSpam(sock, msgSpam, () => {});
+  const tenggat = Date.now() + 3000;
+  while (!adaSpamAktif() && Date.now() < tenggat) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(adaSpamAktif(), 'spam harus aktif sebelum dihentikan');
+
+  const msgStop = { key: { remoteJid: grup, participant: pengirim }, message: { conversation: '.stopspam' } };
+  assert.equal(await prosesSpam(sock, msgStop, () => {}), true);
+  let timerTimeout;
+  const terkirim = await Promise.race([
+    jalan,
+    new Promise((_, rej) => { timerTimeout = setTimeout(() => rej(new Error('spam tidak berhenti')), 5000); })
+  ]).finally(() => clearTimeout(timerTimeout));
+  assert.ok(terkirim < 25, 'spam berhenti sebelum 25x, terkirim=' + terkirim);
+  assert.ok(sock.sent.some((s) => /dihentikan/.test(s.payload.text || '')));
+});
+
+test('ADB: parser daftar perangkat & validasi serial/paket', async () => {
+  const contoh = [
+    'List of devices attached',
+    'RZCT1234567 device usb:1-1 product:pastadioks model:SM_A325F device:a32x transport_id:1',
+    'emulator-5554 device product:sdk_gphone model:sdk_gphone_x86 device:generic_x86',
+    '192.168.1.50:5555 unauthorized transport_id:3',
+    ''
+  ].join('\n');
+  const daftar = uraiDaftarPerangkat(contoh);
+  assert.equal(daftar.length, 3);
+  assert.deepEqual(daftar[0], {
+    serial: 'RZCT1234567', state: 'device', model: 'SM A325F', product: 'pastadioks'
+  });
+  assert.equal(daftar[2].state, 'unauthorized');
+  assert.deepEqual(uraiDaftarPerangkat(''), []);
+  assert.ok(serialValid('192.168.1.50:5555'));
+  assert.ok(!serialValid('abc; rm -rf /'));
+  assert.ok(namaPaketValid('com.example.app'));
+  assert.ok(!namaPaketValid('bukan paket!'));
+  assert.equal(typeof (await cekAdb()).ada, 'boolean');
+});
+
+test('kirimSpam menghormati AbortSignal eksternal', async () => {
+  const sock = sockPalsu();
+  const ctrl = new AbortController();
+  const mulai = Date.now();
+  const jalan = kirimSpam(sock, '628123456789', ['hai'], { jumlah: 5, signal: ctrl.signal, log: () => {} });
+  setTimeout(() => ctrl.abort(), 60);
+  assert.equal(await jalan, 0);
+  assert.ok(Date.now() - mulai < 1500, 'abort harus memotong delay, bukan menunggu');
+});

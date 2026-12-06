@@ -1,118 +1,120 @@
-# 🤖 WA-Bot All-in-One
+# 🤖 WA Bot Terminal — All-in-One
 
-Bot WhatsApp serbaguna berbasis Node.js dengan sistem **Multi-Session** dan menu interaktif langsung dari terminal. Mendukung koneksi via WhatsApp Web (QR/Pairing Code) maupun **WhatsApp API**, serta dilengkapi berbagai fitur otomatisasi untuk kebutuhan pribadi, grup, hingga bisnis.
+Bot WhatsApp berbasis Node.js + [Baileys](https://github.com/WhiskeySockets/Baileys) dengan menu interaktif di terminal: kirim pesan berantai, stiker, manajemen grup per-grup, dan tools J.A.R.V.I.S — tanpa API key.
 
----
+## ✨ Fitur
 
-## ✨ Daftar Fitur Utama
+### Menu Terminal (`node terminal.js`)
+| Menu | Fungsi |
+|---|---|
+| **[1] Kirim Pesan** | Kirim pesan ke nomor/grup (delay acak 1–8 dtk antar pesan, maks 50×) — via Baileys atau WhatsApp Cloud API |
+| **[2] Stiker** | Info perintah stiker (`!s`, `!a`) |
+| **[3] Manajemen Grup** | Atur per-grup: aktif/nonaktif, anti-link/channel/forward/virtex/spam/delete/toxic, batas warn, badwords, welcome & leave message, auto-terima permintaan gabung. Semua fitur detail (termasuk auto-kick per aturan) diatur lengkap lewat panel **`.penel`** di chat grup |
+| **[4] J.A.R.V.I.S** | Cek sistem, IP publik, Wikipedia (fallback pencarian), cuaca detail, kalkulator aman, QR code, waktu, terjemahan, konversi satuan |
+| **[5] Spam** | Spam pesan terkontrol ke nomor/grup: mode 1 pesan sama atau mode 2 bergilir dari daftar, dukungan variasi acak `{halo|hai|hei}`, delay acak anti-banned (min 2 dtk), maks 100×, wajib konfirmasi ketik `YA`. Hanya mode QR/Pairing (bukan Cloud API); `Ctrl+C` sekali menghentikan spam tanpa mematikan bot, `Ctrl+C` lagi keluar bersih |
+| **[6] Ganti/Tambah/Hapus Akun** | Sub-menu multi-akun: `[1]` ganti ke akun yang sudah ada, `[2]` tambah akun baru, `[3]` **hapus akun permanen** (wajib ketik nama akun untuk konfirmasi; menghapus akun aktif otomatis menutup sesi lalu meminta pilih akun lain/buat baru) |
+| **[7]/[0]** | Refresh status / keluar |
+| **[8] Tools Bonus** | Waktu WIB/WITA/WIT, ping internet, Base64 encode/decode, terjemahan, konversi satuan/suhu, fakta acak, quote, info IP (ISP/kota/negara) — semua tanpa API key |
+| **[9] ADB Console** | Kontrol perangkat **milik sendiri** lewat ADB resmi (`adb`): daftar perangkat authorized, info, screenshot, install APK, push/pull file, shell, uninstall paket, reboot. **Hanya dari terminal lokal** (tidak bisa dipicu lewat chat WA), perangkat harus mengaktifkan USB/WiFi debugging & mengetuk "Izinkan" di perangkat itu. Ini **bukan** RAT/APK implant — tidak ada APK yang dibuat/disuntikkan |
 
-* **🧠 Artificial Intelligence (AI):** Tanya jawab cerdas (`.ai`), pembuat gambar dari teks (`.imagine`), dan transkrip *voice note* ke teks (`.transcribe`).
-* **📥 Media Downloader:** Unduh video TikTok tanpa *watermark* (`.tt`), Instagram Reels/Post (`.ig`), serta video & musik YouTube (`.ytmp4` / `.ytmp3`).
-* **🎨 Sticker & Editor:** Ubah foto, GIF, atau video pendek menjadi stiker WhatsApp (`.s`), hapus latar belakang foto (`.nobg`), dan ubah stiker menjadi gambar (`.toimg`).
-* **🛡️ Manajemen Grup:** Pesan sambutan otomatis (`.welcome`), blokir tautan promosi (`.antilink`), *tag* semua anggota (`.hidetag`), serta kelola anggota grup (`.kick` / `.promote`).
-* **🎮 Mini Games & Utilitas:** Kuis interaktif (`.tebakgambar`, `.family100`), cek jadwal sholat (`.jadwalsholat`), kalkulator, dan informasi cuaca terkini.
+### Perintah di Chat WhatsApp
+Ketik **`.menu`** di grup untuk daftar lengkap. Ringkasnya:
+- **Grup (admin):** `.penel` (panel admin — lihat & atur semua fitur di bawah ini), `.antilink/.antichannel/.antiforward/.antivirtex/.antispam/.antidelete/.antitoxic/.antisticker/.antimedia/.antimention/.antitelepon/.antiemoji/.welcome on|off`, `.setwelcome/.setleave`, `.setwarn`, `.addbadword/.delbadword`, `.warn/.resetwarn/.cekwarn @user`, `.listwarn`, `.tagall`, `.hidetag`, `.group open|close`, `.gcname/.gcdesk`, `.add/.kick/.promote/.demote`, `.linkgc/.resetlink`, `.ownergc`, `.vote`, `.infogrup`, `.leave`, `.spam <jumlah> [@user] <pesan>` (khusus admin grup, maks 25×, delay 3–8 dtk — spam ke user yang ditag, atau ke grup bila tanpa tag), `.stopspam` (hentikan spam yang berjalan — oleh pengirimnya atau admin)
+- **Grup (semua anggota):** `!s` (foto/ViewOnce/dokumen gambar→stiker), `!a` (video <25 dtk/ViewOnce→stiker bersuara), `.rvo` (buka ViewOnce)
+- **J.A.R.V.I.S & Bonus:** `!sysinfo`, `!ip`, `!ping`, `!wiki <topik>`, `!cuaca <kota>`, `!hitung <rumus>`, `!joke`, `!qr <teks/link>`, `!waktu`, `!tr <kode> <teks>` (tanpa kode = ke Indonesia), `!konversi <angka> <dari> <ke>` (panjang/berat/waktu/data/suhu — contoh `!konversi 10 km m`), `!base64 <teks>`, `!unbase64 <kode>`, `!ipinfo [ip/domain]`, `!fakta`, `!quote`
 
----
+## 📋 Persyaratan
+- Node.js 18+
+- **ffmpeg** terinstall (untuk stiker) — Linux: `sudo apt install -y ffmpeg`, Termux: `pkg install -y ffmpeg`
+- **adb** (opsional, hanya untuk menu **[9] ADB Console**) — Linux: `sudo apt install -y adb`, Termux: `pkg install android-tools`, atau pakai platform-tools resmi & set env `ADB_PATH`
+- Koneksi internet & nomor WhatsApp aktif (disarankan nomor cadangan)
 
-## 📋 Persiapan Awal
-
-Pastikan perangkat yang kamu gunakan sudah memenuhi syarat berikut sebelum memulai:
-* Koneksi internet yang stabil.
-* Ruang penyimpanan kosong minimal **500 MB** untuk mengunduh *package* dan file sesi.
-* Nomor WhatsApp aktif (atau akun dari penyedia **WhatsApp API** jika memilih metode koneksi API).
-
----
-
-## 🚀 Panduan Instalasi
-
-Pilih panduan instalasi sesuai dengan perangkat yang kamu gunakan (**Linux/VPS** atau **HP Android/Termux**).
-
-### Opsi A: Pengguna Ubuntu / Debian / VPS
-Buka terminal server kamu, lalu salin dan jalankan perintah berikut untuk memasang komponen utama (Node.js, Git, dan FFmpeg):
-
+## 🚀 Instalasi & Menjalankan
+Pasang komponen sistem dulu sesuai perangkat (Node.js, Git, ffmpeg), lalu clone & install dependensi:
 ```bash
+# Ubuntu / Debian / VPS:
 sudo apt update && sudo apt install -y nodejs npm git ffmpeg
-```
-
-### Opsi B: Pengguna Android (Termux)
-Buka aplikasi **Termux**, lalu jalankan perintah berikut untuk memperbarui sistem dan memasang komponen yang dibutuhkan:
-
-```bash
+# Android (Termux):
 pkg update && pkg upgrade -y && pkg install -y nodejs git ffmpeg
 ```
-
----
-
-## 📥 Unduh Script & Pasang Dependensi
-
-Setelah komponen utama terpasang, lanjutkan dengan mengunduh *source code* bot dan memasang *library* pendukungnya:
-
-1. **Clone (unduh) repository bot:**
-   ```bash
-   git clone https://github.com/Husein761/wa-bot-all-in-one.git
-   ```
-
-2. **Masuk ke dalam folder proyek:**
-   ```bash
-   cd wa-bot-all-in-one
-   ```
-
-3. **Install seluruh package yang dibutuhkan:**
-   ```bash
-   npm install
-   ```
-   > **Catatan:** Tunggu hingga proses pengunduhan selesai dan muncul kembali baris perintah terminal. Jika terjadi *error* di Termux, coba jalankan `npm install --no-bin-links`.
-
----
-
-## ▶️ Cara Menjalankan & Login Bot
-
-Jalankan script utama bot menggunakan perintah:
-
+> Butuh ruang kosong minimal ±500 MB untuk dependensi. **Repo ini hanya berisi tools/source — tidak ada sesi/perangkat yang sudah login**; login dilakukan sendiri setelah `npm install` (folder sesi otomatis diabaikan Git).
 ```bash
-node terminal.js
+git clone https://github.com/Husein761/wa-bot-all-in-one.git
+cd wa-bot-all-in-one
+npm install
+npm start          # atau: node terminal.js
 ```
 
-Setelah script berjalan, ikuti **3 langkah mudah** berikut untuk menautkan akun WhatsApp kamu:
+### 🌐 Penyedia WhatsApp API (untuk metode 3)
+Token Cloud API bisa didapat dari: [Meta for Developers — WhatsApp Cloud API](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started) (resmi), atau gateway pihak ketiga [Fonnte](https://fonnte.com/) / [Wablas](https://wablas.com/).
 
-### 1. Buat Profil Sesi
-Ketik nama profil sesi baru (bebas tanpa spasi, contoh: `akun_utama`), lalu tekan **Enter**.
+### Login (3 metode)
+1. Pilih/buat profil sesi (nama tanpa spasi, misal `akun_utama`), lalu pilih metode tautan:
+   - **`1`** — Scan QR code di terminal
+   - **`2`** — Pairing code: masukkan nomor (awalan `62…`), lalu input 8 digit kode di WA → *Perangkat Tertaut → Tautkan dengan nomor telepon saja*
+   - **`3`** — WhatsApp Business Cloud API: masukkan Phone Number ID & Access Token dari Meta Developer
+2. Setelah terhubung status berubah menjadi **`ONLINE ✅`** dan menu 1–6 aktif (menu **[8] Tools Bonus** & **[9] ADB Console** juga bisa dipakai sebelum/sesudah login WA).
 
-### 2. Pilih Metode Tautan Perangkat
-Pilih salah satu dari **3 metode** berikut untuk menghubungkan bot ke WhatsApp:
+> Versi Graph API Cloud bisa diganti lewat env `WA_CLOUD_API_VERSION` (default `v21.0`), mis. `WA_CLOUD_API_VERSION=v23.0 npm start`. Nomor pairing & tujuan pesan dinormalisasi otomatis (awalan `08…` → `62…`) dan divalidasi 9–15 digit.
+3. **Auto-login:** sesi tersimpan di `~/wa-sesi-pribadi/<nama-profil>/` — jalankan berikutnya cukup `node terminal.js` dan pilih profil yang sama. Token Cloud API disimpan sebagai `api_config.json` di folder sesi tersebut; **jaga kerahasiaannya**.
 
-* **Ketik `1` — Scan QR Code (WhatsApp Web)**
-  1. Kode QR akan muncul langsung di layar terminal.
-  2. Buka **WhatsApp** di HP > **Perangkat Tertaut** > **Tautkan Perangkat**, lalu pindai kode QR tersebut.
+## ⚙️ Konfigurasi Grup
+Pengaturan per-grup tersimpan di `groups_config.json` (dibuat otomatis). Bisa diubah dari menu terminal **[3]** atau lewat perintah `.`-di chat.
 
-* **Ketik `2` — Pairing Code / Nomor HP (WhatsApp Web)**
-  1. Masukkan nomor WhatsApp bot diawali dengan kode negara `62` (contoh: `6281234567890`), lalu tekan **Enter**.
-  2. Terminal akan memunculkan **8 digit kode unik**.
-  3. Buka **WhatsApp** di HP > **Perangkat Tertaut** > **Tautkan Perangkat** > pilih **Tautkan dengan nomor telepon saja**, lalu masukkan 8 digit kode tersebut.
+### 🖥️ Panel Admin (`.penel`)
+Ketik **`.penel`** (alias `.panel`) di grup — khusus admin. Panel menampilkan status semua fitur dan cara mengubahnya, misalnya `.penel antilink on`, `.penel kicklink on`, `.penel autoapprove on`, `.penel welcome off`; `.penel reset` mematikan semua fitur panel. Daftar pilihan aturan yang bisa diaktifkan satu per satu:
+- **Anti pelanggaran** (hapus pesan + beri warn, kick saat batas warn tercapai): `antilink`, `antichannel`, `antiforward`, `antivirtex`, `antispam`, `antitoxic`, `antisticker`, `antimedia`, `antimention` (tag ≥5 orang/`@all`), `antitelepon` (nomor HP), `antiemoji` (emoji >10).
+- **Kick langsung** (auto-keluarkan dari grup tanpa warn saat melanggar): `kicklink`, `kickchannel`, `kickforward`, `kickvirtex`, `kickspam`, `kicktoxic`, `kicksticker`, `kickmedia`, `kickmention`, `kicktelepon`, `kickemoji`. Kick langsung tetap aktif walau anti pasangannya off.
+- **Auto-terima gabung** (`autoapprove`): menyalakan mode *Persetujuan Bergabung* WhatsApp dan otomatis menyetujui setiap permintaan gabung yang masuk. Tanpa mengaktifkan ini, permintaan pending bisa dikelola manual lewat `.penel requests` / `.penel approve [@user]` / `.penel reject @user`.
 
-* **Ketik `3` — WhatsApp API (Cloud API / Gateway)**
-  1. Siapkan **API Token / Access Token** dan **Phone Number ID** dari penyedia layanan API pilihanmu (lihat daftar website di bawah).
-  2. Masukkan kredensial tersebut ke kolom yang diminta di terminal, lalu tekan **Enter**.
+Bot yang diaktifkan per-grup (`is_allowed`) akan: memoderasi pelanggaran yang aktif (dengan sistem warn → kick saat mencapai batas, atau langsung kick untuk aturan `kick*` yang aktif), menampilkan pesan yang dihapus (anti-delete), menyambut anggota baru, dan — bila `autoapprove` aktif — menerima permintaan gabung secara otomatis.
 
-### 3. Bot Siap Digunakan! 🎉
-* Setelah berhasil terhubung, status di terminal akan berubah menjadi **`ONLINE ✅`**.
-* Seluruh menu dan fitur (**Opsi 1 sampai Opsi 5**) kini sudah aktif dan siap digunakan.
-* **Auto-Login:** Data sesi dan kredensial tersimpan otomatis di folder proyek. Pada pemakaian berikutnya, kamu tidak perlu melakukan login atau input ulang—cukup jalankan `node terminal.js` dan pilih profil sesi yang sudah dibuat.
+> **Semua fitur panel default `OFF`** untuk grup baru — tidak ada moderasi/kick/sambutan yang berjalan sebelum admin menyalakannya manual lewat `.penel`, dan semuanya bisa dimatikan lagi kapan saja (`.penel <fitur> off` atau `.penel reset`). Pengaturan grup lama yang sudah tersimpan tidak diubah — panel hanya menambah field baru yang default-nya `OFF`.
 
----
+## 🛠️ Pengembangan
+```bash
+npm run check   # validasi sintaks semua file JS
+npm test        # unit test (node --test) + npm run check
+```
 
-## 🌐 Website Pembuat & Penyedia API WhatsApp
+## 📝 Changelog — v1.2.0
+- **Baru: Opsi [9] ADB Console** (`opsi9_adb.js`) — kontrol perangkat sendiri via ADB resmi dari terminal lokal: info perangkat & baterai, screenshot (tersimpan di `hasil_adb/`), install APK, push/pull file, shell (wajib ketik `YA`), uninstall paket, reboot. Perangkat wajib dalam status `device` (authorized); yang `unauthorized`/`offline` ditolak. Menu ini sengaja **tidak** terhubung ke handler chat WhatsApp dan tidak membuat APK apa pun.
 
-Jika kamu memilih **Opsi 3 (Tautkan dengan API WhatsApp)**, kamu bisa membuat dan mendapatkan Token API melalui salah satu platform berikut:
+## 📝 Changelog — v1.1.0
+**Perbaikan:**
+- Config grup kini di-cache di memori & ditulis atomik (tmp+rename): dulu file `groups_config.json` dibaca/ditulis ulang pada *setiap* pesan masuk — lambat dan rawan korup. File korup sekarang dicadangkan ke `groups_config.json.korup-*.bak`, bukan langsung ditimpa.
+- Metadata grup di-cache 60 detik (sebelumnya `groupMetadata()` = panggilan jaringan berat pada setiap pesan); cache di-invalidate saat anggota grup berubah.
+- Kalkulator `!hitung` ditulis ulang sebagai parser aman — tidak lagi memakai `Function()`/eval; mendukung `**`, `sqrt/abs/floor/ceil/round`, dan desimal koma.
+- Badwords anti-toxic memakai batas kata (word-boundary) agar tidak false-positive; tracker anti-spam dibersihkan berkala dan di-reset setelah kena warn agar tidak membanjiri warn.
+- Anti-delete kini juga melaporkan pesan media yang dihapus (label + caption); perintah bot tidak lagi masuk cache anti-delete.
+- Stiker: proses ffmpeg diberi timeout 60 dtk (tidak bisa menggantung selamanya), batas ukuran media 25 MB, format lossy `quality 80` (hasil jauh lebih kecil dari lossless), dukungan ViewOnce & dokumen gambar/video.
+- Kirim pesan: validasi nomor 9–15 digit, dukungan spin `{a|b}`, dan retry sekali sebelum berhenti; jalur Cloud API berhenti setelah 3 kegagalan berturut-turut.
+- Reconnect memakai backoff eksponensial (2 dtk → maks 30 dtk) alih-alih retry tetap setiap 2 detik; berkas `temp/` basi (>1 jam) dibersihkan otomatis saat start.
+- Nomor pairing divalidasi (invalid → fallback QR) dan handler pesan kini mencatat error ke log terminal, bukan diam.
+- Input terminal memakai antrian baris sendiri: baris yang diketik/dipipe di antara dua prompt tidak lagi hilang, dan EOF (mis. `Ctrl+D`/pipe habis) keluar dengan bersih alih-alih menggantung.
 
-1. **Resmi (Official Meta):**
-   * **[Meta for Developers — WhatsApp Cloud API](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started)** — Layanan API resmi langsung dari Meta (gratis kuota percakapan awal, paling aman untuk bisnis/skala besar).
-2. **Pihak Ketiga (WhatsApp Gateway Lokal):**
-   * **[Fonnte](https://fonnte.com/)** — Penyedia WhatsApp API Gateway populer di Indonesia yang mendukung nomor WA biasa maupun WA Bisnis (tersedia paket gratis untuk *development*).
-   * **[Wablas](https://wablas.com/)** — Platform REST API WhatsApp Gateway dengan fitur otomatisasi pesan, webhook, dan *trial* gratis.
+**Fitur bonus baru:**
+- Menu terminal **[8] Tools Bonus** + sub-menu baru di J.A.R.V.I.S: waktu WIB/WITA/WIT, ping, Base64 encode/decode, terjemahan (Google endpoint + fallback MyMemory bila dibatasi), konversi satuan & suhu, fakta/quote acak, info IP detail, cuaca dengan suhu/kelembapan/angin, Wikipedia dengan fallback pencarian.
+- Perintah grup: `.cekwarn @user`, `.listwarn`, dan **`.stopspam`** untuk menghentikan spam grup yang sedang berjalan (pengirim spam atau admin). Di terminal, `Ctrl+C` pertama menghentikan spam saja, `Ctrl+C` berikutnya keluar bersih.
+- Grup nonaktif tetap bisa memakai J.A.R.V.I.S/stiker seperti sebelumnya; semua fitur panel tetap default `OFF`.
 
----
+> Catatan perilaku: cache config memuat ulang dari disk otomatis bila `groups_config.json` diubah manual selagi bot berjalan (terdeteksi dari perubahan mtime).
 
-## 💡 Tips Tambahan
-* **Menghentikan Bot:** Tekan tombol `Ctrl + C` pada keyboard (atau tombol `CTRL` + `C` di Termux) untuk mematikan bot dengan aman.
-* **Menghapus / Ganti Sesi:** Jika ingin mengganti nomor atau kredensial API, cukup hapus folder sesi yang bernama sesuai profilmu (misalnya folder `akun_utama`), lalu jalankan ulang `node terminal.js`.
+## 📁 Struktur
+```
+terminal.js       Entry point, menu CLI 1-8, login QR/pairing/Cloud API, graceful shutdown
+util.js           Normalisasi nomor/JID, spin teks, stream->buffer, delay yang bisa di-abort
+opsi1_pesan.js    Kirim pesan berantai (delay anti-banned, spin, retry)
+opsi2_stiker.js   Foto/video/ViewOnce/dokumen -> stiker WhatsApp (ffmpeg + timeout)
+opsi3_grup.js     Moderasi & perintah grup, anti-delete, cache config atomik + cache metadata
+opsi4_jarvis.js   Tools: sysinfo, IP/IP info, Wikipedia, cuaca, kalkulator aman, QR, bonus tools
+opsi5_spam.js     Spam terkontrol: spin teks, rotasi pesan, lock anti-double-spam, .stopspam
+opsi9_adb.js      ADB Console lokal (menu 9): perangkat sendiri via USB/WiFi debugging
+groups_config.json  Konfigurasi per-grup (otomatis, gitignored)
+test/bot.test.js  Unit test pure functions & fake-sock integration (npm test)
+```
+
+## 💡 Tips
+- Berhenti: `Ctrl + C` (saat spam berjalan dari terminal/grup: tekan sekali untuk menghentikan spamnya saja, tekan lagi untuk keluar bersih)
+- Ganti nomor: menu **[6] → [3] Hapus akun**, atau hapus manual folder profil di `~/wa-sesi-pribadi/<nama-profil>` lalu jalankan ulang.
+- Folder `auth_info/` & `sesi_wa/` adalah sisa sesi lama yang sudah tidak dipakai versi ini.
