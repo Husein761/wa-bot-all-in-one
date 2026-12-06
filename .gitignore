@@ -6,6 +6,7 @@ sesi_wa/
 auth_info/
 temp/
 hasil_adb/
+hasil_video/
 groups_config.json
 groups_config.json.korup-*.bak
 groups_config.json.tmp

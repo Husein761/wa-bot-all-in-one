@@ -67,10 +67,50 @@ function invalidasiMetadataGrup(jid) {
   if (jid) metaCache.delete(jid);
 }
 
+const normJid = (v) => (typeof v === 'string' ? v.replace(/:\d+@/, '@') : v);
 function sameUser(p, sender) {
   if (!p || !sender) return false;
-  return [p.id, p.jid, p.lid, p.phoneNumber].some((v) => v && v === sender);
+  const s = normJid(sender);
+  return [p.id, p.jid, p.lid, p.phoneNumber].some((v) => v && normJid(v) === s);
 }
+
+// Apakah akun bot sendiri sudah jadi admin di grup ini?
+// Manajemen grup (panel, perintah admin, moderasi hapus/kick) hanya masuk akal
+// bila bot admin — tanpa itu delete/kick selalu gagal tapi warn tetap naik.
+// Mengembalikan true/false, atau null bila tidak bisa dipastikan (sock.user /
+// peserta bot tidak ada di metadata) — pemanggil memperlakukannya sebagai
+// "tidak diketahui", bukan otomatis memblokir.
+function botAdalahAdmin(meta, sock) {
+  const user = sock?.user;
+  if (!user || !Array.isArray(meta?.participants) || !meta.participants.length) return null;
+  const kandidat = [user.id, user.lid].filter(Boolean);
+  if (!kandidat.length) return null;
+  const part = meta.participants.find((p) => kandidat.some((k) => sameUser(p, k)));
+  if (!part) return null;
+  return part.admin === 'admin' || part.admin === 'superadmin';
+}
+
+const PESAN_BOT_BUKAN_ADMIN = '⛔ Bot belum menjadi admin di grup ini — manajemen grup hanya aktif bila bot sudah jadi admin. Jadikan bot admin dulu (Info Grup > Anggota), lalu coba lagi.';
+
+// Perintah Opsi 3 (manajemen grup). Perintah non-manajemen (!s/!a/!ping/.spam/
+// .menu/.rvo, dll) tetap boleh jalan di grup tempat bot bukan admin.
+const PERINTAH_MANAJEMEN_GRUP = new Set([
+  'antilink', 'antichannel', 'antiforward', 'antivirtex', 'antispam', 'antidelete',
+  'antitoxic', 'antisticker', 'antimedia', 'antimention', 'antitelepon', 'antitelp',
+  'antinomor', 'antiemoji',
+  'kicklink', 'kickchannel', 'kickforward', 'kickvirtex', 'kickspam', 'kicktoxic',
+  'kicksticker', 'kickmedia', 'kickmention', 'kicktelepon', 'kicktelp', 'kicknomor', 'kickemoji',
+  'welcome', 'setwarn', 'addbadword', 'delbadword', 'setwelcome', 'setleave',
+  'tagall', 'hidetag', 'h',
+  'grup', 'group', 'setmsgadmin', 'setinfoadmin', 'setaddadmin',
+  'gcname', 'setname', 'gcdesk', 'setdesc',
+  'gcpic', 'fotogrup', 'delgcpic', 'hapusfotogrup', 'setgcpic', 'setfotogrup',
+  'add', 'kick', 'promote', 'demote',
+  'warn', 'resetwarn', 'cekwarn', 'warncheck', 'listwarn', 'topwarn', 'warnlist',
+  'linkgc', 'linkgrup', 'resetlink', 'ownergc', 'leave', 'vote', 'poll',
+  'requests', 'requestlist', 'joinrequests', 'approverequest', 'rejectrequest',
+  'creategroup', 'buatgrup', 'joingroup', 'gabunggrup', 'listgroups', 'daftargrup', 'infogrup'
+]);
 
 const DEFAULT_BADWORDS = 'anjing, babi, bangsat, kontol, memek, tolol, goblok';
 
@@ -302,6 +342,9 @@ async function prosesGrup(sock, msg, log = console.log) {
 
   const part = meta.participants.find(p => sameUser(p, sender));
   const isAdm = part?.admin === 'admin' || part?.admin === 'superadmin';
+  // Status admin akun bot sendiri — manajemen & moderasi Opsi 3 hanya aktif
+  // bila bot sudah admin di grup ini (null = tidak bisa dipastikan, abaikan).
+  const botAdmin = botAdalahAdmin(meta, sock);
   const mc = msg.message || {};
   const txt = (mc.conversation || mc.extendedTextMessage?.text || mc.imageMessage?.caption || mc.videoMessage?.caption || '').trim();
 
@@ -424,6 +467,10 @@ async function prosesGrup(sock, msg, log = console.log) {
       await sock.sendMessage(jid, { text: '⛔ Panel admin hanya untuk admin grup.' }, { quoted: msg }).catch(() => {});
       return true;
     }
+    if (botAdmin === false) {
+      await sock.sendMessage(jid, { text: PESAN_BOT_BUKAN_ADMIN }, { quoted: msg }).catch(() => {});
+      return true;
+    }
     const tokenPanel = txt.slice(1).split(/\s+/).slice(1).filter(Boolean);
     const subPanel = (tokenPanel[0] || '').toLowerCase();
     const targetPanel = (mc.extendedTextMessage?.contextInfo?.mentionedJid || [])[0] || mc.extendedTextMessage?.contextInfo?.participant || null;
@@ -524,6 +571,13 @@ async function prosesGrup(sock, msg, log = console.log) {
     const targetList = [...new Set(mentioned.length ? mentioned : (quotedSender ? [quotedSender] : []))];
     // Helper kirim teks balasan + quote, format kegagalan seragam (.catch di dalam).
     const balasGrup = (teks, mentions) => sock.sendMessage(jid, mentions?.length ? { text: teks, mentions } : { text: teks }, { quoted: msg }).catch(() => {});
+
+    // Bot bukan admin di grup ini: perintah manajemen ditolak dengan penjelasan,
+    // perintah non-manajemen (!s/!ping/.spam, dll) dibiarkan lanjut ke handler lain.
+    if (botAdmin === false && PERINTAH_MANAJEMEN_GRUP.has(cmd)) {
+      await balasGrup(PESAN_BOT_BUKAN_ADMIN);
+      return true;
+    }
 
     // 1. Toggle Keamanan Otomatis (Anti-Link, Anti-Channel, Anti-Toxic, Anti-Spam, Anti-Delete, Welcome)
     const toggleMap = {
@@ -1002,6 +1056,10 @@ return true;
 return false;
 }
 if (isAdm) return false;
+// Bot bukan admin: moderasi (hapus pesan/warn/kick) tidak bisa dijalankan —
+// lewati semua, supaya tidak menumpuk warn yang tidak pernah bisa dieksekusi.
+// Handler lain (stiker/Jarvis/spam) tetap boleh memproses pesan ini.
+if (botAdmin === false) return false;
 // =====================================================================
 // MODERASI OTOMATIS UNTUK ANGGOTA NON-ADMIN
 // =====================================================================
@@ -1089,6 +1147,8 @@ async function prosesPermintaanGabung(sock, evt, log = console.log) {
   if (!participant) return;
   const st = getG(jid);
   if (!st.is_allowed || !st.auto_approve) return;
+  // Approve permintaan gabung hanya bisa dilakukan bila bot admin di grup ini.
+  if (botAdalahAdmin(await ambilMetadataGrup(sock, jid), sock) === false) return;
   try {
     await aksiRequests(sock, jid, [participant], 'approve');
     log('[OPSI 3] Auto-approve permintaan gabung @' + participant.split('@')[0] + ' di ' + jid);
@@ -1108,11 +1168,12 @@ const jidUser = typeof u === 'string' ? u : (u?.id || u?.jid || u?.lid || u?.pho
 if (!jidUser) continue;
 const tag = jidUser.split('@')[0];
 if (action === 'join_request') {
-if (st.auto_approve) await aksiRequests(sock, id, [jidUser], 'approve').catch(() => {});
+// Auto-approve butuh bot admin; welcome/leave di bawah tidak (cukup kirim pesan).
+if (st.auto_approve && botAdalahAdmin(meta, sock) !== false) await aksiRequests(sock, id, [jidUser], 'approve').catch(() => {});
 continue;
 }
 if (action === 'add' && st.welcome_msg) await sock.sendMessage(id, { text: st.welcome_msg.replace(/{user}/g, tag).replace(/{group}/g, gn), mentions: [jidUser] }).catch(() => {});
 if (action === 'remove' && st.leave_msg) await sock.sendMessage(id, { text: st.leave_msg.replace(/{user}/g, tag).replace(/{group}/g, gn), mentions: [jidUser] }).catch(() => {});
 }
 }
-module.exports = { loadG, getG, updG, saveG, prosesGrup, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks };
+module.exports = { loadG, getG, updG, saveG, prosesGrup, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, botAdalahAdmin, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks };

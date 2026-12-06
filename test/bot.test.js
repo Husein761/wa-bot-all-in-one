@@ -10,11 +10,13 @@ try { fs.unlinkSync(process.env.WA_GROUPS_CONFIG); } catch (_) {}
 const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, daftarAkunSesi, hapusAkunSesi } = require('../util');
 const { kirimPesanAman } = require('../opsi1_pesan');
 const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
-const { loadG, getG, updG, ambilMetadataGrup, invalidasiMetadataGrup, prosesGrup, labelStatusAksiPeserta, kodeInviteDariTeks } = require('../opsi3_grup');
+const { loadG, getG, updG, ambilMetadataGrup, invalidasiMetadataGrup, prosesGrup, botAdalahAdmin, labelStatusAksiPeserta, kodeInviteDariTeks } = require('../opsi3_grup');
 const { kirimSpam, prosesSpam, adaSpamAktif } = require('../opsi5_spam');
 const { mediaDariPesan, teksPesan, perintahStiker, webpDariFoto, webpDanAudioDariVideo, prosesStiker, cekDurasiAnimasi, durasiDariBuffer } = require('../opsi2_stiker');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { uraiDaftarPerangkat, serialValid, namaPaketValid, cekAdb } = require('../opsi9_adb');
+const { uraiLrc, uraiSrt, bagiWaktuRata, normalisasiBarisWaktu, kodekanBaris, escapeDrawtext, slugJudul, namaKode, bangunFilter, buatVideoLirik, prosesVideoLirik, perintahVideoLirik, audioDariPesan, durasiAudioFile, cekWhisper } = require('../opsi10_video');
+const { Readable } = require('node:stream');
 
 function sockPalsu(extra = {}) {
   const sent = [];
@@ -372,7 +374,8 @@ function sockGrupWA(extra = {}) {
       participants: [
         { id: '628111@s.whatsapp.net', admin: 'admin' },
         { id: '628222@s.whatsapp.net' },
-        { id: '628333@s.whatsapp.net' }
+        { id: '628333@s.whatsapp.net' },
+        { id: '628999@s.whatsapp.net', admin: 'admin' }
       ]
     }),
     groupParticipantsUpdate: async (jid, targets, aksi) => { calls.aksi = { jid, targets, aksi }; return targets.map((t) => ({ jid: t, status: '200' })); },
@@ -497,7 +500,7 @@ test('grup ala wwebjs: resetlink menampilkan link baru, infogrup lengkap', async
   assert.match(rInfo.terakhir.payload.text, /Info Grup \(WA\): admin saja/);
   assert.match(rInfo.terakhir.payload.text, /Tambah Anggota: admin saja/);
   assert.match(rInfo.terakhir.payload.text, /Persetujuan Gabung: ON/);
-  assert.match(rInfo.terakhir.payload.text, /Jumlah Admin\s+: 1/);
+  assert.match(rInfo.terakhir.payload.text, /Jumlah Admin\s+: 2/);
 });
 
 test('grup ala wwebjs: creategroup, joingroup, listgroups', async () => {
@@ -527,4 +530,238 @@ test('grup ala wwebjs: requests & approverequest semua pending', async () => {
   const rApp = await jalankanGrup(sock, '.approverequest semua');
   assert.deepEqual(sock.calls.request, { jid: JID_GRUP_UJI, targets: ['628444@s.whatsapp.net'], aksi: 'approve' });
   assert.match(rApp.terakhir.payload.text, /1 permintaan gabung disetujui/);
+});
+
+// --- Gate: manajemen grup hanya bila bot sudah jadi admin di grup itu ----------
+function sockBotBukanAdmin() {
+  return sockGrupWA({
+    groupMetadata: async () => ({
+      id: JID_GRUP_UJI, subject: 'Grup Uji', creation: 1700000000,
+      participants: [
+        { id: '628111@s.whatsapp.net', admin: 'admin' },
+        { id: '628222@s.whatsapp.net' },
+        { id: '628999@s.whatsapp.net' }
+      ]
+    })
+  });
+}
+
+test('botAdalahAdmin: admin/superadmin/member/LID/suffix device/tak diketahui', () => {
+  const meta = (participants) => ({ participants });
+  const sock = { user: { id: '628999@s.whatsapp.net', lid: '111222@lid' } };
+  assert.equal(botAdalahAdmin(meta([{ id: '628999@s.whatsapp.net', admin: 'admin' }]), sock), true);
+  assert.equal(botAdalahAdmin(meta([{ id: '628999@s.whatsapp.net', admin: 'superadmin' }]), sock), true);
+  assert.equal(botAdalahAdmin(meta([{ id: '628999@s.whatsapp.net' }]), sock), false);
+  assert.equal(botAdalahAdmin(meta([{ id: '628111@s.whatsapp.net', admin: 'admin' }]), sock), null);
+  assert.equal(botAdalahAdmin(meta([{ lid: '111222@lid', phoneNumber: '628999@s.whatsapp.net', admin: 'admin' }]), sock), true);
+  assert.equal(botAdalahAdmin(meta([{ id: '628999@s.whatsapp.net', admin: 'admin' }]), { user: { id: '628999:4@s.whatsapp.net' } }), true);
+  assert.equal(botAdalahAdmin(null, sock), null);
+  assert.equal(botAdalahAdmin(meta([{ id: '628999@s.whatsapp.net', admin: 'admin' }]), {}), null);
+});
+
+test('grup: bot admin -> moderasi anti-link tetap jalan (warn naik)', async () => {
+  updG(JID_GRUP_UJI, { is_allowed: true, anti_link: true, kick_link: false, warnings: {} });
+  const sock = sockGrupWA();
+  invalidasiMetadataGrup(JID_GRUP_UJI);
+  const msg = {
+    key: { remoteJid: JID_GRUP_UJI, participant: '628222@s.whatsapp.net', id: 'BOTADM1' },
+    message: { conversation: 'cek https://example.com/x' }
+  };
+  assert.equal(await prosesGrup(sock, msg, () => {}), true);
+  assert.ok(sock.sent.some((s) => /WARN \(1\/3\)/.test(s.payload.text || '')), 'pesan WARN terkirim');
+  assert.equal(loadG()[JID_GRUP_UJI].warnings['628222@s.whatsapp.net'], 1);
+});
+
+test('grup: bot BUKAN admin -> moderasi mati, panel & perintah manajemen ditolak, tool lain lolos', async () => {
+  updG(JID_GRUP_UJI, { is_allowed: true, anti_link: true, kick_link: false, warnings: {}, max_warns: 3 });
+  const sock = sockBotBukanAdmin();
+
+  // Moderasi: link dari anggota biasa tidak dihapus, tidak kena warn, handler lain boleh lanjut (false).
+  invalidasiMetadataGrup(JID_GRUP_UJI);
+  const msgLink = {
+    key: { remoteJid: JID_GRUP_UJI, participant: '628222@s.whatsapp.net', id: 'BOTNONADM1' },
+    message: { conversation: 'cek https://chat.whatsapp.com/abc' }
+  };
+  assert.equal(await prosesGrup(sock, msgLink, () => {}), false);
+  assert.equal(sock.sent.length, 0);
+  assert.deepEqual(loadG()[JID_GRUP_UJI].warnings, {});
+
+  // Panel dari admin grup: ditolak + setting tidak berubah.
+  const rPanel = await jalankanGrup(sock, '.penel antilink off');
+  assert.equal(rPanel.hasil, true);
+  assert.match(rPanel.terakhir.payload.text, /Bot belum menjadi admin/);
+  assert.equal(loadG()[JID_GRUP_UJI].anti_link, true);
+
+  // Perintah manajemen dari admin grup: ditolak dengan pesan yang sama.
+  const rKelola = await jalankanGrup(sock, '.setwarn 5');
+  assert.match(rKelola.terakhir.payload.text, /Bot belum menjadi admin/);
+  assert.equal(loadG()[JID_GRUP_UJI].max_warns, 3);
+
+  // Perintah non-manajemen (Jarvis/stiker) tidak ditangkap prosesGrup.
+  const rTool = await jalankanGrup(sock, '!ping');
+  assert.equal(rTool.hasil, false);
+});
+
+// --- Opsi 10: Video Lirik Otomatis (OLED Code) -------------------------------
+test('video lirik: uraiLrc (meta dilewati, multi-stamp, urut, end berantai)', () => {
+  const hasil = uraiLrc('[ti:Judul Lagu]\n[00:05.50] kedua\n[00:01.00][00:10.5] pertama berulang\nbukan lirik\n[01:02.345] ketiga');
+  assert.deepEqual(hasil.map((h) => h.start), [1, 5.5, 10.5, 62.345]);
+  assert.deepEqual(hasil.map((h) => h.teks), ['pertama berulang', 'kedua', 'pertama berulang', 'ketiga']);
+  assert.deepEqual(hasil.map((h) => h.end), [5.5, 10.5, 62.345, null]);
+  assert.deepEqual(uraiLrc('teks polos tanpa stamp'), []);
+});
+
+test('video lirik: uraiSrt membuang tag gaya & membaca koma milidetik', () => {
+  const srt = '1\n00:00:01,000 --> 00:00:03,500\n<i>kita</i> bergantian\n\n2\n00:00:04,000 --> 00:00:06,250\nbertukar nestapa';
+  const hasil = uraiSrt(srt);
+  assert.equal(hasil.length, 2);
+  assert.deepEqual(hasil[0], { start: 1, end: 3.5, teks: 'kita bergantian' });
+  assert.deepEqual(hasil[1], { start: 4, end: 6.25, teks: 'bertukar nestapa' });
+});
+
+test('video lirik: bagiWaktuRata berbobot panjang baris & normalisasi waktu', () => {
+  const hasil = bagiWaktuRata(['pendek', 'baris lirik yang jauh lebih panjang sekali'], 11, 1);
+  assert.equal(hasil[0].start, 1);
+  assert.equal(hasil[1].end, 11);
+  assert.ok(hasil[0].end > hasil[0].start && hasil[1].start === hasil[0].end);
+  assert.ok((hasil[1].end - hasil[1].start) > (hasil[0].end - hasil[0].start), 'baris panjang dapat waktu lebih lama');
+  assert.throws(() => bagiWaktuRata([], 10), /kosong/);
+  assert.throws(() => bagiWaktuRata(['x'], 0), /durasi/);
+
+  const rapi = normalisasiBarisWaktu([{ start: 8, end: 99, teks: 'b' }, { start: 1, end: null, teks: 'a' }], 10);
+  assert.deepEqual(rapi.map((r) => [r.start, r.end]), [[1, 8], [8, 10]]);
+});
+
+test('video lirik: kodekanBaris menjadi panggilan fungsi ala TypeScript', () => {
+  const a = kodekanBaris('kita bergantian');
+  assert.equal(a.teks, 'kita("bergantian");');
+  assert.deepEqual(a.segmen.map((s) => s.jenis), ['nama', 'punct', 'string', 'punct']);
+  assert.equal(kodekanBaris('nestapa').teks, 'nestapa();');
+  assert.equal(kodekanBaris('halo, dunia!').segmen[0].teks, 'halo');
+  assert.equal(kodekanBaris('123 go').segmen[0].teks, 'lagu_123');
+  assert.deepEqual(kodekanBaris('   '), { teks: '', segmen: [] });
+  assert.equal(slugJudul('Everything You Are! (Hindia)'), 'everything_you_are_hindia');
+  assert.equal(namaKode('Everything You Are'), 'EverythingYouAre');
+  assert.equal(namaKode(''), 'lirik');
+});
+
+test('video lirik: escapeDrawtext meng-escape pemisah filter (% literal via expansion=none)', () => {
+  const esc = escapeDrawtext("a:b%c;d,e[f]'g\\h");
+  assert.equal(esc, String.raw`a\:b%c\;d\,e\[f\]\'g\\h`);
+  assert.equal(escapeDrawtext('baris\nbaru'), 'baris baru');
+});
+
+test('video lirik: bangunFilter memuat gaya OLED, gaya kata > baris, font menyusut untuk baris panjang', () => {
+  const baris = [
+    { start: 1, end: 3.5, teks: 'kita bergantian' },
+    { start: 3.5, end: 6, teks: 'bertukar nestapa dan trauma' }
+  ];
+  const dasar = { baris, judul: 'Everything You Are', lebar: 360, tinggi: 640, fps: 15, durasi: 6, font: null };
+  const kata = bangunFilter({ ...dasar, gaya: 'kata' });
+  const perBaris = bangunFilter({ ...dasar, gaya: 'baris' });
+  assert.ok(kata.filter.startsWith('color=c=black:s=360x640:r=15'));
+  assert.ok(kata.filter.endsWith('[vout]'));
+  assert.match(kata.filter, /0xFF5C77/); // coral keyword
+  assert.match(kata.filter, /0xFFD166/); // amber string
+  assert.match(kata.filter, /everything_you_are\.ts/);
+  assert.match(kata.filter, /EverythingYouAre/);
+  assert.match(kata.filter, /text='\|'/); // kursor ketik
+  assert.match(kata.filter, /expansion=none/); // % literal aman, tanpa injeksi ekspresi
+  assert.ok(kata.jumlahDrawtext > 10);
+  assert.equal(kata.jumlahDrawtext, (kata.filter.match(/drawtext=/g) || []).length);
+  assert.ok(kata.jumlahDrawtext > perBaris.jumlahDrawtext, 'mode kata menggambar per kata, lebih banyak dari mode baris');
+
+  const panjang = bangunFilter({ ...dasar, baris: [{ start: 0, end: 5, teks: 'satu baris lirik yang sangat panjang sekali sampai melewati lebar jendela editor ini' }] });
+  assert.ok(panjang.fontsize < kata.fontsize, 'fontsize menyusut agar baris panjang muat: ' + panjang.fontsize + ' < ' + kata.fontsize);
+});
+
+test('video lirik: alias perintah & sumber audio (langsung/quoted/dokumen)', () => {
+  assert.deepEqual(perintahVideoLirik('!videolirik Judul'), { perintah: 'videolirik' });
+  assert.deepEqual(perintahVideoLirik('.vidlirik'), { perintah: 'vidlirik' });
+  assert.equal(perintahVideoLirik('!videoliriksihir'), null);
+  assert.equal(perintahVideoLirik('halo !videolirik'), null);
+
+  assert.equal(audioDariPesan({ audioMessage: { mimetype: 'audio/mpeg', seconds: 9 } }).tipeDownload, 'audio');
+  const quoted = audioDariPesan({ extendedTextMessage: { text: '!videolirik', contextInfo: { quotedMessage: { audioMessage: { mimetype: 'audio/ogg' } } } } });
+  assert.equal(quoted.node.mimetype, 'audio/ogg');
+  assert.equal(audioDariPesan({ documentMessage: { mimetype: 'audio/mp4' } }).tipeDownload, 'document');
+  assert.equal(audioDariPesan({ documentMessage: { mimetype: 'application/pdf' } }), null);
+  assert.equal(audioDariPesan({ conversation: 'halo' }), null);
+});
+
+test('video lirik: cekWhisper mengembalikan boolean', async () => {
+  assert.equal(typeof (await cekWhisper()), 'boolean');
+});
+
+let ffmpegVideoAda = false;
+try { ffmpegVideoAda = ffmpegAda && /libx264/.test(execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { timeout: 10000, maxBuffer: 1024 * 1024 }).toString()); } catch (_) {}
+
+function buatWavUji(dir, detik = 6) {
+  const wav = path.join(dir, 'lagu_uji.wav');
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `sine=frequency=220:sample_rate=22050:d=${detik}`, wav]);
+  return wav;
+}
+
+test('video lirik: render MP4 vertikal asli via ffmpeg (kecil)', { skip: !ffmpegVideoAda }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-bot-vid-'));
+  try {
+    const wav = buatWavUji(dir);
+    const out = path.join(dir, 'hasil_lirik.mp4');
+    const lrc = uraiLrc("[00:01.00] kita bergantian\n[00:03.50] bertukar nestapa dan trauma\n[00:05.00] it's okay, 100% seadanya");
+    const hasil = await buatVideoLirik({ audioPath: wav, baris: lrc, judul: 'Everything You Are', lebar: 360, tinggi: 640, fps: 15, outPath: out, log: () => {} });
+    assert.equal(hasil.jumlahBaris, 3);
+    assert.ok(fs.existsSync(out) && fs.statSync(out).size > 1000);
+    const d = await durasiAudioFile(out);
+    assert.ok(d >= 5 && d <= 6.5, 'durasi mp4 mengikuti audio: ' + d);
+    const probe = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,width,height', '-of', 'default=noprint_wrappers=1', out]).toString();
+    assert.match(probe, /width=360/);
+    assert.match(probe, /height=640/);
+    assert.match(probe, /codec_type=video/);
+    assert.match(probe, /codec_type=audio/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('video lirik: handler WA tanpa audio membalas cara pakai; bukan perintah -> false', async () => {
+  const sock = sockPalsu();
+  const msg = { key: { remoteJid: '628123@s.whatsapp.net' }, message: { conversation: '!videolirik' } };
+  assert.equal(await prosesVideoLirik(sock, msg, () => {}), true);
+  assert.match(sock.sent.at(-1).payload.text, /Video Lirik Otomatis/);
+  const sock2 = sockPalsu();
+  assert.equal(await prosesVideoLirik(sock2, { key: { remoteJid: '628123@s.whatsapp.net' }, message: { conversation: 'halo biasa' } }, () => {}), false);
+  assert.equal(sock2.sent.length, 0);
+});
+
+test('video lirik: handler WA balas audio+caption lirik -> mengirim MP4', { skip: !ffmpegVideoAda }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-bot-vidwa-'));
+  try {
+    const wavPath = buatWavUji(dir, 3);
+    const buf = fs.readFileSync(wavPath);
+    const sock = sockPalsu();
+    const msg = {
+      key: { remoteJid: '628123@s.whatsapp.net' },
+      message: { audioMessage: { mimetype: 'audio/wav', seconds: 3, fileLength: buf.length, caption: '!videolirik Lagu Uji\nbaris pertama lirik\nbaris kedua yang panjang' } }
+    };
+    const unduhMedia = async () => Readable.from([buf]);
+    const ok = await prosesVideoLirik(sock, msg, () => {}, { unduhMedia, opsiRender: { lebar: 360, tinggi: 640, fps: 15 } });
+    assert.equal(ok, true);
+    const kirimVideo = sock.sent.find((s) => s.payload.video);
+    assert.ok(kirimVideo, 'handler mengirim payload video');
+    assert.equal(kirimVideo.payload.mimetype, 'video/mp4');
+    assert.ok(Buffer.isBuffer(kirimVideo.payload.video) && kirimVideo.payload.video.length > 1000);
+    assert.match(kirimVideo.payload.caption, /Lagu Uji/);
+
+    // Alur HP yang umum: balas pesan audio dengan teks perintah+lirik.
+    const sockBalas = sockPalsu();
+    const msgBalas = {
+      key: { remoteJid: '628123@s.whatsapp.net' },
+      message: {
+        extendedTextMessage: {
+          text: '!videolirik Lagu Balas\n[00:00.50] baris pertama\n[00:01.50] baris kedua',
+          contextInfo: { quotedMessage: { audioMessage: { mimetype: 'audio/wav', seconds: 3, fileLength: buf.length } } }
+        }
+      }
+    };
+    assert.equal(await prosesVideoLirik(sockBalas, msgBalas, () => {}, { unduhMedia, opsiRender: { lebar: 360, tinggi: 640, fps: 15 } }), true);
+    assert.ok(sockBalas.sent.some((s) => s.payload.video), 'balasan ke audio juga menghasilkan video');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

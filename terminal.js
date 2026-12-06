@@ -9,10 +9,11 @@ const https = require('https');
 
 const { kirimPesanAman } = require('./opsi1_pesan');
 const { prosesStiker, cekFFmpeg } = require('./opsi2_stiker');
-const { loadG, getG, updG, prosesGrup, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, invalidasiMetadataGrup } = require('./opsi3_grup');
+const { loadG, getG, updG, prosesGrup, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, invalidasiMetadataGrup, botAdalahAdmin } = require('./opsi3_grup');
 const { getSystemStatus, getPublicIP, getWikipedia, getCuaca, hitungMatematika, prosesJarvis, getWaktu, encodeBase64, decodeBase64, konversiSatuan, translateText, getFakta, getQuote, getIpInfo } = require('./opsi4_jarvis');
 const { kirimSpam, prosesSpam, hentikanSemuaSpam, adaSpamAktif } = require('./opsi5_spam');
 const { cekAdb, daftarPerangkat, ambilInfoPerangkat, screenshot, installApk, pushFile, pullFile, shellPerangkat, rebootPerangkat, uninstallPaket, namaPaketValid } = require('./opsi9_adb');
+const { prosesVideoLirik, buatVideoLirik, cekFFmpegVideo, cekWhisper, transkripOtomatis, uraiLrc, uraiSrt, bagiWaktuRata, durasiAudioFile, slugJudul } = require('./opsi10_video');
 const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi } = require('./util');
 
 // Redam log rutin libsignal ("Closing session" per sesi Signal) yang mengotori terminal.
@@ -143,6 +144,7 @@ function cetakHeader() {
   console.log(' [7] Refresh Status Koneksi');
   console.log(' [8] Opsi 8 : Tools Bonus (Waktu, Terjemahan, Konversi, Base64, dll)');
   console.log(' [9] Opsi 9 : ADB Console — perangkat sendiri via USB/WiFi debugging (lokal terminal)');
+  console.log(' [10] Opsi 10: Video Lirik Otomatis (OLED Code 9:16) — audio + LRC/teks -> MP4');
   console.log(' [0] Keluar');
   console.log('====================================================');
 }
@@ -233,11 +235,19 @@ async function menuOpsi3() {
   ]);
   Object.values(gs).forEach((g) => getG(g.id, g.subject));
 
-  const daftar = Object.values(loadG());
-  if (!daftar.length) return console.log('Belum ada grup terdeteksi.');
+  // Manajemen grup hanya bisa diakses untuk grup tempat bot sudah jadi admin —
+  // di grup lain bot tidak bisa menghapus pesan/kick, jadi pengaturannya tak berfungsi.
+  const semuaGrup = Object.values(loadG());
+  const daftar = semuaGrup.filter((g) => botAdalahAdmin(gs[g.group_jid], sock) === true);
+  if (!daftar.length) {
+    if (!Object.keys(gs).length) return console.log('Belum ada grup terdeteksi / data grup dari WhatsApp masih kosong — coba lagi sebentar.');
+    console.log('ℹ️ Tidak ada grup di mana bot sudah jadi admin' + (semuaGrup.length ? ' (' + semuaGrup.length + ' grup terdeteksi, bot di semuanya bukan admin)' : '') + '.');
+    return console.log('   Jadikan bot admin di grup tsb dulu (WhatsApp: Info Grup > Anggota > nama bot), lalu buka menu 3 lagi.');
+  }
+  console.log('ℹ️ Hanya grup tempat bot sudah ADMIN yang ditampilkan (' + daftar.length + ' grup):');
 
   daftar.forEach((g, idx) => {
-    console.log(' [' + (idx + 1) + '] ' + g.group_name + ' | Aktif:' + (g.is_allowed ? 'YA' : 'TIDAK') + ' | Link:' + (g.anti_link ? 'ON' : 'OFF') + ' | Channel:' + (g.anti_channel ? 'ON' : 'OFF') + ' | Fwd:' + (g.anti_forward ? 'ON' : 'OFF') + ' | Virtex:' + (g.anti_virtex ? 'ON' : 'OFF') + ' | Spam:' + (g.anti_spam ? 'ON' : 'OFF') + ' | Delete:' + (g.anti_delete ? 'ON' : 'OFF') + ' | Toxic:' + (g.anti_toxic ? 'ON' : 'OFF') + ' | MaxWarn:' + g.max_warns);
+    console.log(' [' + (idx + 1) + '] ' + g.group_name + ' | Bot:ADMIN | Aktif:' + (g.is_allowed ? 'YA' : 'TIDAK') + ' | Link:' + (g.anti_link ? 'ON' : 'OFF') + ' | Channel:' + (g.anti_channel ? 'ON' : 'OFF') + ' | Fwd:' + (g.anti_forward ? 'ON' : 'OFF') + ' | Virtex:' + (g.anti_virtex ? 'ON' : 'OFF') + ' | Spam:' + (g.anti_spam ? 'ON' : 'OFF') + ' | Delete:' + (g.anti_delete ? 'ON' : 'OFF') + ' | Toxic:' + (g.anti_toxic ? 'ON' : 'OFF') + ' | MaxWarn:' + g.max_warns);
     const kickAktif = [['kick_link', 'link'], ['kick_channel', 'channel'], ['kick_forward', 'forward'], ['kick_virtex', 'virtex'], ['kick_spam', 'spam'], ['kick_toxic', 'toxic'], ['kick_sticker', 'sticker'], ['kick_media', 'media'], ['kick_mention', 'mention'], ['kick_telp', 'telepon'], ['kick_emoji', 'emoji']].filter(([f]) => g[f]).map(([, n]) => n).join(', ') || '-';
     const antiBaru = [['anti_sticker', 'sticker'], ['anti_media', 'media'], ['anti_mention', 'mention'], ['anti_telp', 'telepon'], ['anti_emoji', 'emoji']].filter(([f]) => g[f]).map(([, n]) => n).join(', ') || '-';
     const waGrup = gs[g.group_jid];
@@ -507,6 +517,82 @@ async function menuOpsi9Adb() {
   }
 }
 
+async function menuOpsi10Video() {
+  console.log('\n--- [OPSI 10: VIDEO LIRIK OTOMATIS (OLED CODE)] ---');
+  console.log('Gaya tutorial reel: lirik menjadi baris kode TypeScript (coral/amber) di latar hitam OLED, vertikal 9:16, muncul sinkron waktu lirik.');
+  if (!(await cekFFmpegVideo())) {
+    console.log('❌ ffmpeg dengan libx264/aac tidak ditemukan. Install: sudo apt install -y ffmpeg (Termux: pkg install ffmpeg)');
+    return;
+  }
+  console.log('✅ ffmpeg (libx264/aac) terinstall • whisper (transkrip otomatis): ' + ((await cekWhisper()) ? '✅ ada' : '❌ tidak ada — pakai file LRC/SRT/teks'));
+
+  const audioPath = (await tanya('Path file audio lokal (mp3/wav/ogg/m4a): ')).trim();
+  if (!audioPath) return;
+  if (!fs.existsSync(audioPath)) return console.log('⚠️ File audio tidak ditemukan: ' + audioPath);
+  let durasi;
+  try { durasi = await durasiAudioFile(audioPath); }
+  catch (e) { return console.log('❌ ' + e.message); }
+  const namaBerkas = path.basename(audioPath, path.extname(audioPath)).replace(/[_-]+/g, ' ').trim();
+  const judul = (await tanya('Judul lagu [' + namaBerkas + ']: ')).trim() || namaBerkas || 'video lirik';
+  console.log('ℹ️ Durasi audio: ' + Math.round(durasi) + ' detik');
+
+  console.log('Sumber lirik: [1] file .lrc (bertimestamp) [2] file .srt [3] file teks polos [4] ketik di terminal [5] transkrip otomatis (whisper)');
+  const sumber = (await tanya('Pilih sumber lirik [1-5] (default 1): ')).trim() || '1';
+  let barisWaktu = null;
+  let perluJeda = false;
+  try {
+    if (sumber === '1' || sumber === '2' || sumber === '3') {
+      const pathLirik = (await tanya('Path file lirik: ')).trim();
+      if (!pathLirik || !fs.existsSync(pathLirik)) return console.log('⚠️ File lirik tidak ditemukan: ' + pathLirik);
+      const isi = fs.readFileSync(pathLirik, 'utf8');
+      if (sumber === '1') barisWaktu = uraiLrc(isi);
+      else if (sumber === '2') barisWaktu = uraiSrt(isi);
+      else { perluJeda = true; barisWaktu = isi; }
+    } else if (sumber === '4') {
+      perluJeda = true;
+      const daftar = [];
+      console.log('Ketik baris lirik satu per baris, baris kosong untuk selesai:');
+      for (let i = 1; i <= 200; i++) {
+        const baris = (await tanya('  Lirik ' + i + ': ')).trim();
+        if (!baris) break;
+        daftar.push(baris);
+      }
+      barisWaktu = daftar.join('\n');
+    } else if (sumber === '5') {
+      if (!(await cekWhisper())) {
+        return console.log('❌ Binary whisper tidak ditemukan. Install: pip install openai-whisper — atau pakai sumber [1] LRC / [3] teks. Transkrip model ' + (process.env.WHISPER_MODEL || 'small') + ' bisa beberapa menit.');
+      }
+      console.log('🎧 Mentranskrip vokal dengan whisper (model ' + (process.env.WHISPER_MODEL || 'small') + '), tunggu…');
+      barisWaktu = uraiSrt(await transkripOtomatis(audioPath, path.join(__dirname, 'temp')));
+    } else {
+      return console.log('⚠️ Pilihan sumber tidak dikenal.');
+    }
+  } catch (e) {
+    return console.log('❌ Gagal membaca/menyiapkan lirik: ' + String(e.message || e).trim().split('\n')[0]);
+  }
+  if (perluJeda) {
+    const jeda = Math.max(0, parseFloat(((await tanya('Jeda awal sebelum lirik pertama (detik, default 0): ')).trim().replace(',', '.') || '0')) || 0);
+    try { barisWaktu = bagiWaktuRata(barisWaktu, durasi, jeda); }
+    catch (e) { return console.log('❌ ' + e.message); }
+  }
+  if (!Array.isArray(barisWaktu) || !barisWaktu.length) return console.log('⚠️ Tidak ada baris lirik yang terbaca — periksa format file liriknya.');
+
+  const gaya = ((await tanya('Gaya tampil lirik [kata|baris] (kata): ')).trim().toLowerCase());
+  console.log('Ukuran: [1] 1080x1920 30fps [2] 720x1280 30fps [3] 1080x1920 60fps [4] 2160x3840 60fps (4K seperti tutorial — berat & lambat)');
+  const ukuran = (await tanya('Pilih ukuran [1-4] (default 1): ')).trim() || '1';
+  const presetUkuran = { '2': { lebar: 720, tinggi: 1280, fps: 30 }, '3': { lebar: 1080, tinggi: 1920, fps: 60 }, '4': { lebar: 2160, tinggi: 3840, fps: 60 } }[ukuran] || { lebar: 1080, tinggi: 1920, fps: 30 };
+  const outPath = path.join(__dirname, 'hasil_video', slugJudul(judul) + '_lirik.mp4');
+  console.log('\n🎯 Judul: ' + judul + ' | Baris lirik: ' + barisWaktu.length + ' | Output: ' + outPath);
+  const yakin = (await tanya('Ketik YA untuk mulai render: ')).trim().toUpperCase();
+  if (yakin !== 'YA') return console.log('ℹ️ Dibatalkan.');
+  try {
+    const hasil = await buatVideoLirik(Object.assign({ audioPath, baris: barisWaktu, judul, outPath, gaya: gaya === 'baris' ? 'baris' : 'kata', log: console.log }, presetUkuran));
+    console.log('✅ Video lirik selesai: ' + hasil.outPath + ' (' + (hasil.ukuranByte / 1048576).toFixed(2) + ' MB, ' + hasil.jumlahBaris + ' baris, render ' + Math.round(hasil.renderMs / 1000) + ' dtk)');
+  } catch (e) {
+    console.log('❌ Render gagal: ' + String(e.stderr || e.message || e).trim().split('\n').filter(Boolean).pop());
+  }
+}
+
 // Tutup soket & reset state login agar start() berikutnya yang mengambil alih.
 function resetKeLoginBaru() {
   sedangGantiAkun = true;
@@ -615,7 +701,7 @@ async function loopMenu() {
   menuSudahJalan = true;
   while (menuSudahJalan) {
     cetakHeader();
-    const pilihan = (await tanya('Pilih menu [0-9]: ')).trim();
+    const pilihan = (await tanya('Pilih menu [0-10]: ')).trim();
     try {
     if (pilihan === '1') await menuOpsi1();
     else if (pilihan === '2') await menuOpsi2();
@@ -629,6 +715,7 @@ async function loopMenu() {
     }     else if (pilihan === '7') continue;
     else if (pilihan === '8') await menuOpsi8Bonus();
     else if (pilihan === '9') await menuOpsi9Adb();
+    else if (pilihan === '10') await menuOpsi10Video();
     else if (pilihan === '0') await tutupBersih('menu keluar');
     } catch (e) {
       console.log('❌ Menu gagal dijalankan:', e.message);
@@ -786,6 +873,7 @@ if (!m.message || m.key.fromMe) continue;
 try {
 if (await prosesGrup(soketIni, m, console.log)) continue;
 if (await prosesStiker(soketIni, m, console.log)) continue;
+if (await prosesVideoLirik(soketIni, m, console.log)) continue;
 if (await prosesJarvis(soketIni, m, console.log)) continue;
 if (await prosesSpam(soketIni, m, console.log)) continue;
 } catch (e) {
