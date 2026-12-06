@@ -10,7 +10,7 @@ try { fs.unlinkSync(process.env.WA_GROUPS_CONFIG); } catch (_) {}
 const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, daftarAkunSesi, hapusAkunSesi } = require('../util');
 const { kirimPesanAman } = require('../opsi1_pesan');
 const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
-const { loadG, getG, updG, ambilMetadataGrup, invalidasiMetadataGrup } = require('../opsi3_grup');
+const { loadG, getG, updG, ambilMetadataGrup, invalidasiMetadataGrup, prosesGrup, labelStatusAksiPeserta, kodeInviteDariTeks } = require('../opsi3_grup');
 const { kirimSpam, prosesSpam, adaSpamAktif } = require('../opsi5_spam');
 const { mediaDariPesan, teksPesan, perintahStiker, webpDariFoto, webpDanAudioDariVideo, prosesStiker, cekDurasiAnimasi, durasiDariBuffer } = require('../opsi2_stiker');
 const { execFileSync, spawnSync } = require('node:child_process');
@@ -354,4 +354,177 @@ test('stiker: durasiDariBuffer membaca durasi asli via ffprobe', { skip: !ffmpeg
     assert.ok(d6 >= 5.5 && d6 < 6.5, 'durasi 6 dtk terbaca: ' + d6);
     assert.equal(cekDurasiAnimasi(d6), null);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// --- Manajemen grup ala whatsapp-web.js (GroupChat/Client) ------------------
+const JID_GRUP_UJI = '120363@g.us';
+function sockGrupWA(extra = {}) {
+  const sent = [];
+  const calls = {};
+  return {
+    sent,
+    calls,
+    user: { id: '628999@s.whatsapp.net' },
+    sendMessage: async (jid, payload, opts) => { sent.push({ jid, payload, opts }); return { key: { id: 'K1', remoteJid: jid } }; },
+    groupMetadata: async () => ({
+      id: JID_GRUP_UJI, subject: 'Grup Uji', creation: 1700000000, desc: 'Deskripsi uji grup',
+      owner: '628100@s.whatsapp.net', announce: false, restrict: true, memberAddMode: false, joinApprovalMode: true,
+      participants: [
+        { id: '628111@s.whatsapp.net', admin: 'admin' },
+        { id: '628222@s.whatsapp.net' },
+        { id: '628333@s.whatsapp.net' }
+      ]
+    }),
+    groupParticipantsUpdate: async (jid, targets, aksi) => { calls.aksi = { jid, targets, aksi }; return targets.map((t) => ({ jid: t, status: '200' })); },
+    groupSettingUpdate: async (jid, setting) => { calls.setting = { jid, setting }; },
+    groupMemberAddMode: async (jid, mode) => { calls.addMode = { jid, mode }; },
+    groupInviteCode: async (jid) => { calls.inviteJid = jid; return 'KodeBaru123'; },
+    groupRevokeInvite: async () => 'KodeReset456',
+    groupCreate: async (subject, participants) => { calls.create = { subject, participants }; return { id: '120999@g.us', subject, participants: participants.map((p) => ({ id: p })) }; },
+    groupAcceptInvite: async (code) => { calls.acceptCode = code; return '120777@g.us'; },
+    groupFetchAllParticipating: async () => ({
+      [JID_GRUP_UJI]: { id: JID_GRUP_UJI, subject: 'Grup Uji', participants: [{}, {}, {}] },
+      '120999@g.us': { id: '120999@g.us', subject: 'Grup Kedua', participants: [{}] }
+    }),
+    updateProfilePicture: async (jid, buf) => { calls.setPic = { jid, len: buf.length }; },
+    removeProfilePicture: async (jid) => { calls.delPic = jid; },
+    profilePictureUrl: async () => 'https://example.com/foto-grup.jpg',
+    groupRequestParticipantsList: async () => [{ jid: '628444@s.whatsapp.net' }],
+    groupRequestParticipantsUpdate: async (jid, targets, aksi) => { calls.request = { jid, targets, aksi }; return targets.map((t) => ({ jid: t, status: '200' })); },
+    ...extra
+  };
+}
+
+let nomorMsgGrup = 0;
+async function jalankanGrup(sock, teks, mentionedJid = []) {
+  invalidasiMetadataGrup(JID_GRUP_UJI);
+  const msg = {
+    key: { remoteJid: JID_GRUP_UJI, participant: '628111@s.whatsapp.net', id: 'GRUP' + (++nomorMsgGrup) },
+    message: {
+      extendedTextMessage: {
+        text: teks,
+        contextInfo: { mentionedJid }
+      }
+    }
+  };
+  const hasil = await prosesGrup(sock, msg, () => {});
+  return { hasil, terakhir: sock.sent.at(-1) };
+}
+
+test('grup ala wwebjs: label status peserta & kode invite', () => {
+  assert.match(labelStatusAksiPeserta('200'), /berhasil/);
+  assert.match(labelStatusAksiPeserta(403), /undangan privat/);
+  assert.match(labelStatusAksiPeserta('404'), /tidak terdaftar/);
+  assert.match(labelStatusAksiPeserta('409'), /sudah menjadi anggota/);
+  assert.equal(kodeInviteDariTeks('https://chat.whatsapp.com/KodeAbC123'), 'KodeAbC123');
+  assert.equal(kodeInviteDariTeks('KodePolos123456'), 'KodePolos123456');
+  assert.equal(kodeInviteDariTeks('halo'), null);
+});
+
+test('grup ala wwebjs: kick/promote banyak target dalam satu panggilan', async () => {
+  const sock = sockGrupWA();
+  const targets = ['628222@s.whatsapp.net', '628333@s.whatsapp.net'];
+  const { hasil, terakhir } = await jalankanGrup(sock, '.kick @628222 @628333 dikeluarkan', targets);
+  assert.equal(hasil, true);
+  assert.deepEqual(sock.calls.aksi, { jid: JID_GRUP_UJI, targets, aksi: 'remove' });
+  assert.match(terakhir.payload.text, /\(2\/2 berhasil\)/);
+
+  const sockPromote = sockGrupWA({
+    groupParticipantsUpdate: async (jid, tg, aksi) => {
+      sockPromote.calls.aksi = { jid, targets: tg, aksi };
+      return tg.map((t, i) => ({ jid: t, status: i === 0 ? '200' : '409' }));
+    }
+  });
+  const r2 = await jalankanGrup(sockPromote, '.promote @628222 @628333', targets);
+  assert.equal(sockPromote.calls.aksi.aksi, 'promote');
+  assert.match(r2.terakhir.payload.text, /\(1\/2 berhasil\)/);
+  assert.match(r2.terakhir.payload.text, /sudah menjadi anggota/);
+});
+
+test('grup ala wwebjs: add banyak nomor & format tidak valid', async () => {
+  const sock = sockGrupWA();
+  const { terakhir } = await jalankanGrup(sock, '.add 628123456789,628123456790');
+  assert.deepEqual(sock.calls.aksi.targets, ['628123456789@s.whatsapp.net', '628123456790@s.whatsapp.net']);
+  assert.match(terakhir.payload.text, /Tambah anggota \(2\/2 berhasil\)/);
+
+  const sockBuruk = sockGrupWA();
+  const rBuruk = await jalankanGrup(sockBuruk, '.add abc');
+  assert.equal(sockBuruk.calls.aksi, undefined);
+  assert.match(rBuruk.terakhir.payload.text, /tidak valid/);
+});
+
+test('grup ala wwebjs: trio pengaturan WA (setMessages/Info/AddMembersAdminsOnly)', async () => {
+  const sock = sockGrupWA();
+  await jalankanGrup(sock, '.setinfoadmin on');
+  assert.deepEqual(sock.calls.setting, { jid: JID_GRUP_UJI, setting: 'locked' });
+
+  await jalankanGrup(sock, '.setinfoadmin off');
+  assert.deepEqual(sock.calls.setting, { jid: JID_GRUP_UJI, setting: 'unlocked' });
+
+  await jalankanGrup(sock, '.setaddadmin on');
+  assert.deepEqual(sock.calls.addMode, { jid: JID_GRUP_UJI, mode: 'admin_add' });
+
+  await jalankanGrup(sock, '.setaddadmin off');
+  assert.deepEqual(sock.calls.addMode, { jid: JID_GRUP_UJI, mode: 'all_member_add' });
+
+  await jalankanGrup(sock, '.setmsgadmin on');
+  assert.deepEqual(sock.calls.setting, { jid: JID_GRUP_UJI, setting: 'announcement' });
+
+  const rFormat = await jalankanGrup(sock, '.setinfoadmin');
+  assert.match(rFormat.terakhir.payload.text, /setinfoadmin on/);
+});
+
+test('grup ala wwebjs: foto grup (get/setPicture/deletePicture)', async () => {
+  const sock = sockGrupWA();
+  const rPic = await jalankanGrup(sock, '.gcpic');
+  assert.equal(rPic.terakhir.payload.image.url, 'https://example.com/foto-grup.jpg');
+
+  await jalankanGrup(sock, '.delgcpic');
+  assert.equal(sock.calls.delPic, JID_GRUP_UJI);
+
+  const rTanpaFoto = await jalankanGrup(sock, '.setgcpic');
+  assert.equal(sock.calls.setPic, undefined);
+  assert.match(rTanpaFoto.terakhir.payload.text, /Balas sebuah foto/);
+});
+
+test('grup ala wwebjs: resetlink menampilkan link baru, infogrup lengkap', async () => {
+  const sock = sockGrupWA();
+  const rReset = await jalankanGrup(sock, '.resetlink');
+  assert.match(rReset.terakhir.payload.text, /chat\.whatsapp\.com\/KodeReset456/);
+
+  const rInfo = await jalankanGrup(sock, '.infogrup');
+  assert.match(rInfo.terakhir.payload.text, /Deskripsi uji grup/);
+  assert.match(rInfo.terakhir.payload.text, /Info Grup \(WA\): admin saja/);
+  assert.match(rInfo.terakhir.payload.text, /Tambah Anggota: admin saja/);
+  assert.match(rInfo.terakhir.payload.text, /Persetujuan Gabung: ON/);
+  assert.match(rInfo.terakhir.payload.text, /Jumlah Admin\s+: 1/);
+});
+
+test('grup ala wwebjs: creategroup, joingroup, listgroups', async () => {
+  const sock = sockGrupWA();
+  const rBuat = await jalankanGrup(sock, '.creategroup Grup Baru | 628123456789,628123456790');
+  assert.deepEqual(sock.calls.create, { subject: 'Grup Baru', participants: ['628123456789@s.whatsapp.net', '628123456790@s.whatsapp.net'] });
+  assert.match(rBuat.terakhir.payload.text, /chat\.whatsapp\.com\/KodeBaru123/);
+  assert.ok(sock.sent.some((s) => s.jid === '120999@g.us'), 'bot menyapa grup baru');
+
+  const rFormatBuat = await jalankanGrup(sock, '.creategroup Cuma Nama');
+  assert.match(rFormatBuat.terakhir.payload.text, /Format:/);
+
+  const rGabung = await jalankanGrup(sock, '.joingroup https://chat.whatsapp.com/KodeJest123');
+  assert.equal(sock.calls.acceptCode, 'KodeJest123');
+  assert.match(rGabung.terakhir.payload.text, /berhasil bergabung/);
+
+  const rDaftar = await jalankanGrup(sock, '.listgroups');
+  assert.match(rDaftar.terakhir.payload.text, /Daftar grup bot \(2 grup\)/);
+  assert.match(rDaftar.terakhir.payload.text, /Grup Kedua/);
+});
+
+test('grup ala wwebjs: requests & approverequest semua pending', async () => {
+  const sock = sockGrupWA();
+  const rList = await jalankanGrup(sock, '.requests');
+  assert.match(rList.terakhir.payload.text, /@628444/);
+
+  const rApp = await jalankanGrup(sock, '.approverequest semua');
+  assert.deepEqual(sock.calls.request, { jid: JID_GRUP_UJI, targets: ['628444@s.whatsapp.net'], aksi: 'approve' });
+  assert.match(rApp.terakhir.payload.text, /1 permintaan gabung disetujui/);
 });

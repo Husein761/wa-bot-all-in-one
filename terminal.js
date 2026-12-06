@@ -240,7 +240,11 @@ async function menuOpsi3() {
     console.log(' [' + (idx + 1) + '] ' + g.group_name + ' | Aktif:' + (g.is_allowed ? 'YA' : 'TIDAK') + ' | Link:' + (g.anti_link ? 'ON' : 'OFF') + ' | Channel:' + (g.anti_channel ? 'ON' : 'OFF') + ' | Fwd:' + (g.anti_forward ? 'ON' : 'OFF') + ' | Virtex:' + (g.anti_virtex ? 'ON' : 'OFF') + ' | Spam:' + (g.anti_spam ? 'ON' : 'OFF') + ' | Delete:' + (g.anti_delete ? 'ON' : 'OFF') + ' | Toxic:' + (g.anti_toxic ? 'ON' : 'OFF') + ' | MaxWarn:' + g.max_warns);
     const kickAktif = [['kick_link', 'link'], ['kick_channel', 'channel'], ['kick_forward', 'forward'], ['kick_virtex', 'virtex'], ['kick_spam', 'spam'], ['kick_toxic', 'toxic'], ['kick_sticker', 'sticker'], ['kick_media', 'media'], ['kick_mention', 'mention'], ['kick_telp', 'telepon'], ['kick_emoji', 'emoji']].filter(([f]) => g[f]).map(([, n]) => n).join(', ') || '-';
     const antiBaru = [['anti_sticker', 'sticker'], ['anti_media', 'media'], ['anti_mention', 'mention'], ['anti_telp', 'telepon'], ['anti_emoji', 'emoji']].filter(([f]) => g[f]).map(([, n]) => n).join(', ') || '-';
-    console.log('     ↳ AutoTerima:' + (g.auto_approve ? 'ON' : 'OFF') + ' | KickLangsung: ' + kickAktif + ' | AntiBaru: ' + antiBaru + ' | (atur lengkap via .penel di chat grup)');
+    const waGrup = gs[g.group_jid];
+    const waTxt = waGrup
+      ? 'WA[pesan:' + (waGrup.announce ? 'admin' : 'semua') + ' info:' + (waGrup.restrict ? 'admin' : 'semua') + ' tambah:' + (waGrup.memberAddMode ? 'semua' : 'admin') + (waGrup.joinApprovalMode ? ' +persetujuan' : '') + ']'
+      : 'WA[-]';
+    console.log('     ↳ AutoTerima:' + (g.auto_approve ? 'ON' : 'OFF') + ' | KickLangsung: ' + kickAktif + ' | AntiBaru: ' + antiBaru + ' | ' + waTxt + ' | (atur via .penel/.setinfoadmin dkk di chat grup)');
   });
 
   const pilih = parseInt(await tanya('\nPilih nomor grup (0 batal): '), 10);

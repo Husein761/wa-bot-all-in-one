@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const { streamKeBuffer, escapeRegExp } = require('./util');
+const { streamKeBuffer, escapeRegExp, normalisasiNomor } = require('./util');
 
 const CFG = process.env.WA_GROUPS_CONFIG || path.join(__dirname, 'groups_config.json');
 
@@ -118,6 +118,39 @@ async function aksiRequests(sock, jid, targets, aksi) {
   return sock.groupRequestParticipantsUpdate(jid, targets, aksi);
 }
 
+// =========================================================================
+// Padanan fitur GroupChat whatsapp-web.js di Baileys (tanpa browser):
+// addParticipants/removeParticipants/promoteParticipants/demoteParticipants
+// di wwebjs mengembalikan status per peserta (200/403/404/408/409/419...).
+// Baileys groupParticipantsUpdate juga mengembalikan [{jid, status}] —
+// status itu kini dilaporkan apa adanya, bukan selalu diklaim sukses.
+// =========================================================================
+const LABEL_STATUS_PESERTA = {
+  '200': 'berhasil', '403': 'hanya bisa ditambahkan lewat undangan privat (inviteV4)',
+  '404': 'nomor tidak terdaftar di WhatsApp', '408': 'baru saja keluar dari grup',
+  '409': 'sudah menjadi anggota grup', '419': 'grup sudah penuh',
+  '401': 'tidak punya izin admin', '500': 'gagal di server WhatsApp'
+};
+function labelStatusAksiPeserta(status) {
+  return LABEL_STATUS_PESERTA[String(status)] || 'status ' + status;
+}
+
+async function jalankanAksiPeserta(sock, jid, targets, aksi) {
+  const hasil = await sock.groupParticipantsUpdate(jid, targets, aksi);
+  if (!Array.isArray(hasil) || !hasil.length) return targets.map((jidTarget) => ({ jid: jidTarget, status: '200' }));
+  const perJid = new Map(hasil.map((h) => [h.jid || h.id, String(h.status ?? '200')]));
+  return targets.map((jidTarget) => ({ jid: jidTarget, status: perJid.get(jidTarget) || '200' }));
+}
+
+// Ekstrak kode undangan dari link https://chat.whatsapp.com/<kode> atau kode polos.
+function kodeInviteDariTeks(teks) {
+  const t = String(teks || '').trim();
+  const m = /chat\.whatsapp\.com\/([A-Za-z0-9_-]+)/.exec(t);
+  if (m) return m[1];
+  const tok = t.split(/\s+/)[0] || '';
+  return /^[A-Za-z0-9_-]{10,}$/.test(tok) ? tok : null;
+}
+
 function teksPanel(st, subject) {
   const s = (v) => (v ? 'ON' : 'OFF');
   const baris = (nama, field) => '• ' + nama + ' [' + s(st[field]) + ']';
@@ -214,7 +247,7 @@ function updG(jid, u) {
 const streamToBuf = streamKeBuffer;
 
 // Perintah bot yang dikecualikan dari moderasi & tidak perlu masuk cache anti-delete.
-const RE_PERINTAH_BOT = /^(!|\.)(s|a|sa|stiker|sticker|ping|wiki|cuaca|hitung|kalkulator|qr|ip|ipinfo|sysinfo|jarvis|joke|menu|help|bantuan|rvo|readviewonce|penel|panel|spam|stopspam|waktu|time|jam|fakta|quote|kutipan|base64|unbase64|decode64|translate|tr|konversi|convert)(?=\s|$)/i;
+const RE_PERINTAH_BOT = /^(!|\.)(s|a|sa|stiker|sticker|ping|wiki|cuaca|hitung|kalkulator|qr|ip|ipinfo|sysinfo|jarvis|joke|menu|help|bantuan|rvo|readviewonce|penel|panel|spam|stopspam|waktu|time|jam|fakta|quote|kutipan|base64|unbase64|decode64|translate|tr|konversi|convert|add|kick|promote|demote|setmsgadmin|setinfoadmin|setaddadmin|setgcpic|setfotogrup|delgcpic|hapusfotogrup|gcpic|fotogrup|creategroup|buatgrup|joingroup|gabunggrup|listgroups|daftargrup|requests|requestlist|joinrequests|approverequest|rejectrequest)(?=\s|$)/i;
 
 function labelMediaPesan(mc) {
   if (mc.stickerMessage) return '[Stiker]';
@@ -309,12 +342,20 @@ async function prosesGrup(sock, msg, log = console.log) {
       "• *.stopspam* — Hentikan spam grup yang sedang berjalan",
       "• *.tagall <pesan>* — Tag semua anggota grup",
       "• *.hidetag <pesan>* — Tag tersembunyi semua anggota",
-      "• *.group open/close* — Buka atau tutup grup",
+      "• *.group open/close* — Buka atau tutup grup (hanya admin bisa kirim pesan bila close)",
+      "• *.setmsgadmin on/off* — Sama seperti .group close/open: hanya admin boleh kirim pesan",
+      "• *.setinfoadmin on/off* — Hanya admin boleh ubah nama/deskripsi/foto grup",
+      "• *.setaddadmin on/off* — Hanya admin boleh tambah anggota baru",
       "• *.gcname <nama>* / *.gcdesk <teks>* — Ubah nama/deskripsi",
-      "• *.add 628xxx* / *.kick @user* — Tambah/keluarkan anggota",
-      "• *.promote @user* / *.demote @user* — Atur admin grup",
-      "• *.linkgc* / *.resetlink* — Ambil/reset link undangan",
+      "• *.setgcpic* (balas foto) / *.delgcpic* / *.gcpic* — Ganti/hapus/lihat foto grup",
+      "• *.add 628xxx,628yyy* / *.kick @user @user2* — Tambah/keluarkan anggota (bisa banyak sekaligus)",
+      "• *.promote @user* / *.demote @user* — Jadikan/cabut admin grup (bisa banyak sekaligus)",
+      "• *.linkgc* / *.resetlink* — Ambil/reset link undangan (reset menampilkan link baru)",
       "• *.ownergc* — Cek pembuat asli grup",
+      "• *.requests* / *.approverequest @user* / *.rejectrequest @user* — Kelola permintaan gabung",
+      "• *.creategroup Nama | 628xxx,628yyy* — Buat grup baru",
+      "• *.joingroup <link/kode>* — Bot bergabung ke grup via link undangan",
+      "• *.listgroups* — Daftar semua grup yang dimasuki bot",
       "• *.vote Judul | Opsi1 | Opsi2* — Buat polling grup",
       "• *.infogrup* — Cek status pengaturan grup",
       "• *.penel* — Panel admin: semua fitur, auto-kick per aturan, auto terima gabung",
@@ -478,6 +519,11 @@ async function prosesGrup(sock, msg, log = console.log) {
     const mentioned = mc.extendedTextMessage?.contextInfo?.mentionedJid || [];
     const quotedSender = mc.extendedTextMessage?.contextInfo?.participant;
     const targetUser = mentioned[0] || quotedSender;
+    // Semua mention sekaligus (atau pengirim pesan yang di-reply) — padanan
+    // participantIds berupa array di addParticipants/removeParticipants dkk.
+    const targetList = [...new Set(mentioned.length ? mentioned : (quotedSender ? [quotedSender] : []))];
+    // Helper kirim teks balasan + quote, format kegagalan seragam (.catch di dalam).
+    const balasGrup = (teks, mentions) => sock.sendMessage(jid, mentions?.length ? { text: teks, mentions } : { text: teks }, { quoted: msg }).catch(() => {});
 
     // 1. Toggle Keamanan Otomatis (Anti-Link, Anti-Channel, Anti-Toxic, Anti-Spam, Anti-Delete, Welcome)
     const toggleMap = {
@@ -585,22 +631,56 @@ async function prosesGrup(sock, msg, log = console.log) {
       return true;
     }
 
-    // 4. Buka / Tutup Grup (.group open/close atau .grup open/close)
-    if (cmd === 'grup' || cmd === 'group') {
+    // 4. Pengaturan WhatsApp ala GroupChat whatsapp-web.js:
+    // setMessagesAdminsOnly (.group close/open & .setmsgadmin),
+    // setInfoAdminsOnly (.setinfoadmin -> locked/unlocked),
+    // setAddMembersAdminsOnly (.setaddadmin -> groupMemberAddMode).
+    const ubahSettingWA = async (jalankan, teksSukses) => {
       try {
-        if (prm.toLowerCase() === 'open' || prm.toLowerCase() === 'buka') {
-          await sock.groupSettingUpdate(jid, 'not_announcement');
-          await sock.sendMessage(jid, { text: '🔓 *Grup Dibuka!* Semua anggota sekarang dapat mengirim pesan.' });
-        } else if (prm.toLowerCase() === 'close' || prm.toLowerCase() === 'tutup') {
-          await sock.groupSettingUpdate(jid, 'announcement');
-          await sock.sendMessage(jid, { text: '🔒 *Grup Ditutup!* Hanya admin yang dapat mengirim pesan.' });
-        } else {
-          await sock.sendMessage(jid, { text: 'Gunakan: *.group open* atau *.group close*' });
-        }
+        await jalankan();
+        await balasGrup(teksSukses);
       } catch (e) {
-        await sock.sendMessage(jid, { text: '❌ Gagal mengubah pengaturan grup: ' + e.message }).catch(() => {});
+        await balasGrup('❌ Gagal mengubah pengaturan grup: ' + e.message);
       }
       return true;
+    };
+    if (cmd === 'grup' || cmd === 'group' || cmd === 'setmsgadmin') {
+      const arg = prm.toLowerCase();
+      if (arg === 'open' || arg === 'buka' || arg === 'off') {
+        return ubahSettingWA(() => sock.groupSettingUpdate(jid, 'not_announcement'), '🔓 *Grup Dibuka!* Semua anggota sekarang dapat mengirim pesan.');
+      }
+      if (arg === 'close' || arg === 'tutup' || arg === 'on') {
+        return ubahSettingWA(() => sock.groupSettingUpdate(jid, 'announcement'), '🔒 *Grup Ditutup!* Hanya admin yang dapat mengirim pesan.');
+      }
+      await balasGrup('Gunakan: *.group open* / *.group close* atau *.setmsgadmin on* / *.setmsgadmin off*');
+      return true;
+    }
+    if (cmd === 'setinfoadmin') {
+      const arg = prm.toLowerCase();
+      if (arg === 'on' || arg === 'locked' || arg === 'kunci') {
+        return ubahSettingWA(() => sock.groupSettingUpdate(jid, 'locked'), '🔒 *Info grup dikunci!* Hanya admin yang bisa mengubah nama/deskripsi/foto grup.');
+      }
+      if (arg === 'off' || arg === 'unlocked' || arg === 'buka') {
+        return ubahSettingWA(() => sock.groupSettingUpdate(jid, 'unlocked'), '🔓 *Info grup dibuka!* Semua anggota bisa mengubah nama/deskripsi/foto grup.');
+      }
+      await balasGrup('Gunakan: *.setinfoadmin on* atau *.setinfoadmin off*');
+      return true;
+    }
+    if (cmd === 'setaddadmin') {
+      const arg = prm.toLowerCase();
+      const mode = (arg === 'on' || arg === 'admin') ? 'admin_add' : (arg === 'off' || arg === 'all') ? 'all_member_add' : null;
+      if (!mode) {
+        await balasGrup('Gunakan: *.setaddadmin on* (hanya admin tambah anggota) atau *.setaddadmin off*');
+        return true;
+      }
+      if (typeof sock.groupMemberAddMode !== 'function') {
+        await balasGrup('❌ API groupMemberAddMode tidak tersedia di Baileys versi ini.');
+        return true;
+      }
+      return ubahSettingWA(
+        () => sock.groupMemberAddMode(jid, mode),
+        mode === 'admin_add' ? '🔒 *Hanya admin* yang sekarang bisa menambahkan anggota baru.' : '🔓 *Semua anggota* sekarang bisa menambahkan anggota baru.'
+      );
     }
 
     // 5. Ubah Nama & Deskripsi Grup
@@ -627,29 +707,100 @@ async function prosesGrup(sock, msg, log = console.log) {
       await sock.sendMessage(jid, { text: '✅ Deskripsi grup berhasil diperbarui.' });
       return true;
     }
-// 6. Kontrol Anggota (.add, .kick, .promote, .demote)
-const aksiMember = async (target, aksi, labelSukses) => {
+// 5b. Foto Grup (padanan setPicture/deletePicture/getProfilePicUrl wwebjs)
+if (cmd === 'gcpic' || cmd === 'fotogrup') {
   try {
-    await sock.groupParticipantsUpdate(jid, [target], aksi);
+    const url = await sock.profilePictureUrl(jid, 'image');
+    if (!url) await balasGrup('ℹ️ Grup ini belum punya foto grup.');
+    else await sock.sendMessage(jid, { image: { url }, caption: '🖼️ Foto grup *' + meta.subject + '*' }, { quoted: msg });
   } catch (e) {
-    await sock.sendMessage(jid, { text: '❌ Gagal ' + aksi + ' @' + target.split('@')[0] + ': ' + e.message }).catch(() => {});
+    await balasGrup('❌ Gagal mengambil foto grup: ' + e.message);
+  }
+  return true;
+}
+if (cmd === 'delgcpic' || cmd === 'hapusfotogrup') {
+  if (typeof sock.removeProfilePicture !== 'function') {
+    await balasGrup('❌ API removeProfilePicture tidak tersedia di Baileys versi ini.');
     return true;
   }
-  await sock.sendMessage(jid, { text: labelSukses.replace('{user}', target.split('@')[0]), mentions: [target] }).catch(() => {});
+  return ubahSettingWA(() => sock.removeProfilePicture(jid), '🗑️ Foto grup berhasil dihapus.');
+}
+if (cmd === 'setgcpic' || cmd === 'setfotogrup') {
+  const quotedPic = mc.extendedTextMessage?.contextInfo?.quotedMessage;
+  const voPic = quotedPic?.viewOnceMessageV2?.message || quotedPic?.viewOnceMessage?.message || quotedPic?.viewOnceMessageV2Extension?.message || quotedPic;
+  const nodePic = mc.imageMessage || voPic?.imageMessage || quotedPic?.imageMessage;
+  if (!nodePic) {
+    await balasGrup('Balas sebuah foto dengan *.setgcpic*, atau kirim foto dengan caption *.setgcpic*');
+    return true;
+  }
+  try {
+    const bufFoto = await streamToBuf(await downloadContentFromMessage(nodePic, 'image'));
+    await sock.updateProfilePicture(jid, bufFoto);
+    await balasGrup('✅ Foto grup berhasil diganti.');
+  } catch (e) {
+    log('[OPSI 3] Gagal set foto grup: ' + e.message);
+    await balasGrup('❌ Gagal mengganti foto grup: ' + e.message);
+  }
+  return true;
+}
+// 6. Kontrol Anggota (.add, .kick, .promote, .demote)
+const nomorDariToken = (tok) => {
+  const n = normalisasiNomor(tok);
+  return /^\d{9,15}$/.test(n) ? n + '@s.whatsapp.net' : null;
+};
+// Aksi peserta massal: satu panggilan groupParticipantsUpdate untuk semua
+// target, lalu laporan sukses/gagal per nomor dari status server.
+const aksiMember = async (targets, aksi, labelSukses) => {
+  const nomorBot = String(sock.user?.id || '').split(':')[0].split('@')[0];
+  const dilewati = [];
+  const dikirim = targets.filter((t) => {
+    const nomorT = t.split('@')[0];
+    if (aksi === 'remove' && nomorT && nomorT === nomorBot) { dilewati.push('🤖 Bot sendiri tidak bisa dikeluarkan.'); return false; }
+    if (aksi === 'remove' && meta.owner && sameUser({ id: meta.owner, phoneNumber: meta.ownerPn }, t)) { dilewati.push('👑 Owner grup (@' + nomorT + ') tidak bisa dikeluarkan.'); return false; }
+    return true;
+  });
+  if (!dikirim.length) {
+    await balasGrup(dilewati.join('\n') || 'ℹ️ Tidak ada target yang valid.');
+    return true;
+  }
+  let hasil;
+  try {
+    hasil = await jalankanAksiPeserta(sock, jid, dikirim, aksi);
+  } catch (e) {
+    await balasGrup('❌ Gagal ' + aksi + ' anggota: ' + e.message);
+    return true;
+  }
+  const sukses = hasil.filter((h) => h.status === '200');
+  const barisHasil = hasil.map((h) => (h.status === '200' ? '✅ @' + h.jid.split('@')[0] + ' — ' + labelStatusAksiPeserta(h.status) : '❌ @' + h.jid.split('@')[0] + ' — ' + labelStatusAksiPeserta(h.status)));
+  const teksHasil = labelSukses + ' (' + sukses.length + '/' + hasil.length + ' berhasil):\n' + barisHasil.concat(dilewati).join('\n');
+  await balasGrup(teksHasil, dikirim);
+  log('[OPSI 3] Aksi peserta ' + aksi + ' di ' + jid + ': ' + sukses.length + '/' + hasil.length + ' berhasil');
+  // Cache metadata tidak lagi akurat setelah anggota berubah.
+  invalidasiMetadataGrup(jid);
   return true;
 };
-if (cmd === 'add' && prm) {
-const digits = prm.replace(/[^0-9]/g, '');
-if (!/^\d{9,15}$/.test(digits)) {
-await sock.sendMessage(jid, { text: 'Format: *.add 628xxx* — nomor tidak valid.' });
-return true;
+if (cmd === 'add') {
+  const kandidat = [...mentioned, ...prm.split(/[\s,;]+/).map(nomorDariToken).filter(Boolean)];
+  const targets = [...new Set(kandidat)];
+  if (!targets.length) {
+    await balasGrup('Format: *.add 628xxx* (bisa banyak: *.add 628xxx,628yyy*) — nomor tidak valid.');
+    return true;
+  }
+  return aksiMember(targets, 'add', '➕ Tambah anggota');
 }
-const nomor = digits + '@s.whatsapp.net';
-return aksiMember(nomor, 'add', '✅ Mengundang @{user} ke grup.');
+if (cmd === 'kick' || cmd === 'promote' || cmd === 'demote') {
+  if (!targetList.length) {
+    await balasGrup(cmd === 'kick' ? 'Format: *.kick @user* (tag/balas pesan user yang dikeluarkan)' : 'Format: *.' + cmd + ' @user* (tag/balas pesan user target)');
+    return true;
+  }
+  const mapAksi = {
+    kick: ['remove', '👢 Anggota dikeluarkan'],
+    promote: ['promote', '👑 Admin baru'],
+    demote: ['demote', '⬇️ Admin dicabut']
+  };
+  const [aksi, label] = mapAksi[cmd];
+  return aksiMember(targetList, aksi, label);
 }
-if (cmd === 'kick' && targetUser) return aksiMember(targetUser, 'remove', '👢 @{user} dikeluarkan dari grup.');
-if (cmd === 'promote' && targetUser) return aksiMember(targetUser, 'promote', '👑 @{user} sekarang menjadi Admin Grup.');
-if (cmd === 'demote' && targetUser) return aksiMember(targetUser, 'demote', '⬇️ Jabatan admin @{user} dicabut.');
 // 7. Warn Manual & Reset Warn
 if (cmd === 'warn' && targetUser) {
 const c = loadG();
@@ -696,12 +847,17 @@ return true;
 // 8. Link Grup, Reset Link, Owner Grup, Leave & Vote
 if (cmd === 'linkgc' || cmd === 'linkgrup') {
 const code = await sock.groupInviteCode(jid).catch(() => null);
-if (code) await sock.sendMessage(jid, { text: '🔗 Link Grup ' + meta.subject + ':\nhttps://chat.whatsapp.com/' + code });
+if (code) await sock.sendMessage(jid, { text: '🔗 Link Grup ' + meta.subject + ':\nhttps://chat.whatsapp.com/' + code }, { quoted: msg });
+else await balasGrup('❌ Gagal mengambil link undangan grup ini.');
 return true;
 }
 if (cmd === 'resetlink') {
-await sock.groupRevokeInvite(jid).catch(() => {});
-await sock.sendMessage(jid, { text: '🔄 Link undangan grup berhasil direset.' });
+try {
+const kodeBaru = await sock.groupRevokeInvite(jid);
+await balasGrup('🔄 Link undangan grup berhasil direset.' + (kodeBaru ? '\n🔗 Link baru:\nhttps://chat.whatsapp.com/' + kodeBaru : '\nAmbil link baru dengan *.linkgc*'));
+} catch (e) {
+await balasGrup('❌ Gagal mereset link undangan: ' + e.message);
+}
 return true;
 }
 if (cmd === 'ownergc') {
@@ -725,11 +881,102 @@ poll: { name: bagian[0], values: bagian.slice(1), selectableCount: 1 }
 });
 return true;
 }
+// 8b. Permintaan gabung (padanan get/approve/rejectGroupMembershipRequests,
+// juga tersedia via .penel requests/approve/reject)
+if (cmd === 'requests' || cmd === 'requestlist' || cmd === 'joinrequests') {
+  try {
+    const targets = await daftarRequest(sock, jid);
+    if (!targets.length) await balasGrup('ℹ️ Tidak ada permintaan gabung yang pending.');
+    else await balasGrup('📥 *Permintaan gabung pending (' + targets.length + '):*\n' + targets.map((t, i) => (i + 1) + '. @' + t.split('@')[0]).join('\n') + '\n\nSetujui: *.approverequest @user* / *.approverequest semua*, tolak: *.rejectrequest @user*', targets);
+  } catch (e) {
+    await balasGrup('❌ Gagal mengambil permintaan gabung: ' + e.message);
+  }
+  return true;
+}
+if (cmd === 'approverequest' || cmd === 'rejectrequest') {
+  try {
+    // Tanpa tag: approverequest menyetujui semua pending; rejectrequest wajib tag target.
+    const targets = targetList.length ? targetList : (cmd === 'approverequest' ? await daftarRequest(sock, jid) : []);
+    if (!targets.length) {
+      await balasGrup(cmd === 'approverequest' ? 'ℹ️ Tidak ada permintaan gabung yang pending. Format: *.approverequest @user* atau *.approverequest semua*' : 'Format: *.rejectrequest @user* (tag/balas pesan user yang ditolak)');
+      return true;
+    }
+    await aksiRequests(sock, jid, targets, cmd === 'approverequest' ? 'approve' : 'reject');
+    await balasGrup('✅ ' + targets.length + ' permintaan gabung ' + (cmd === 'approverequest' ? 'disetujui' : 'ditolak') + '.', targets);
+  } catch (e) {
+    await balasGrup('❌ Gagal memproses permintaan gabung: ' + e.message);
+  }
+  return true;
+}
+// 8c. Buat / gabung / daftar grup (padanan Client.createGroup & acceptInvite wwebjs)
+if (cmd === 'creategroup' || cmd === 'buatgrup') {
+  const [namaRaw, pesertaRaw] = prm.split('|').map((s) => (s || '').trim());
+  const peserta = [...new Set((pesertaRaw || '').split(/[\s,;]+/).map(nomorDariToken).filter(Boolean))];
+  if (!namaRaw || !peserta.length) {
+    await balasGrup('Format: *.creategroup Nama Grup | 628xxx,628yyy* — nama & minimal 1 nomor peserta wajib diisi.');
+    return true;
+  }
+  try {
+    const metaBaru = await sock.groupCreate(namaRaw, peserta);
+    const gidBaru = metaBaru?.id;
+    let linkBaru = '';
+    if (gidBaru) {
+      const kodeBaru = await sock.groupInviteCode(gidBaru).catch(() => null);
+      if (kodeBaru) linkBaru = '\n🔗 Link grup baru:\nhttps://chat.whatsapp.com/' + kodeBaru;
+      await sock.sendMessage(gidBaru, { text: '👋 Grup baru *' + namaRaw + '* dibuat oleh @' + sender.split('@')[0] + ' dibantu bot. Selamat datang!', mentions: [sender] }).catch(() => {});
+    }
+    await balasGrup('✅ Grup *' + namaRaw + '* berhasil dibuat' + (gidBaru ? ' (ID: ' + gidBaru + ')' : '') + '.\n👥 Anggota awal: ' + (metaBaru?.participants?.length ?? '?') + linkBaru);
+  } catch (e) {
+    await balasGrup('❌ Gagal membuat grup: ' + e.message);
+  }
+  return true;
+}
+if (cmd === 'joingroup' || cmd === 'gabunggrup') {
+  const kode = kodeInviteDariTeks(prm);
+  if (!kode) {
+    await balasGrup('Format: *.joingroup <link/kode undangan>* — contoh: *.joingroup https://chat.whatsapp.com/AbCdEf...*');
+    return true;
+  }
+  try {
+    const gidGabung = await sock.groupAcceptInvite(kode);
+    let subjekGabung = gidGabung || kode;
+    if (gidGabung) {
+      const metaGabung = await ambilMetadataGrup(sock, gidGabung).catch(() => null);
+      if (metaGabung?.subject) subjekGabung = metaGabung.subject;
+    }
+    await balasGrup('✅ Bot berhasil bergabung ke grup *' + subjekGabung + '*' + (gidGabung ? ' (' + gidGabung + ')' : '') + '.');
+  } catch (e) {
+    await balasGrup('❌ Gagal bergabung ke grup: ' + e.message);
+  }
+  return true;
+}
+if (cmd === 'listgroups' || cmd === 'daftargrup') {
+  try {
+    const semuaGrup = await sock.groupFetchAllParticipating();
+    const arrGrup = Object.values(semuaGrup || {});
+    if (!arrGrup.length) {
+      await balasGrup('ℹ️ Bot belum masuk grup mana pun.');
+      return true;
+    }
+    const barisGrup = arrGrup.slice(0, 30).map((g, i) => (i + 1) + '. *' + (g.subject || g.id) + '* — ' + (g.participants?.length ?? g.size ?? '?') + ' anggota\n   ID: ' + g.id).join('\n');
+    await balasGrup('📋 *Daftar grup bot (' + arrGrup.length + ' grup):*\n' + barisGrup + (arrGrup.length > 30 ? '\n…dan ' + (arrGrup.length - 30) + ' grup lain.' : '') + '\n\nLink undangan sebuah grup: ketik *.linkgc* di dalam grup itu.');
+  } catch (e) {
+    await balasGrup('❌ Gagal mengambil daftar grup: ' + e.message);
+  }
+  return true;
+}
 // 9. Info Pengaturan Grup
 if (cmd === 'infogrup') {
 const info = [
 '⚙️ PENGATURAN GRUP: ' + meta.subject + '',
 '• Total Anggota : ' + meta.participants.length,
+'• Jumlah Admin  : ' + meta.participants.filter((p) => p.admin).length,
+'• Dibuat        : ' + (meta.creation ? new Date(meta.creation * 1000).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-'),
+'• Deskripsi     : ' + ((meta.desc || '-').slice(0, 120)),
+'• Pesan (WA)    : ' + (meta.announce ? 'admin saja' : 'semua anggota'),
+'• Info Grup (WA): ' + (meta.restrict ? 'admin saja' : 'semua anggota'),
+'• Tambah Anggota: ' + (meta.memberAddMode ? 'semua anggota' : 'admin saja'),
+'•🎫 Persetujuan Gabung: ' + (meta.joinApprovalMode ? 'ON' : 'OFF'),
 '• Anti-Link     : ' + (st.anti_link ? 'ON' : 'OFF'),
 '• Anti-Channel  : ' + (st.anti_channel ? 'ON' : 'OFF'),
 '• Anti-Forward  : ' + (st.anti_forward ? 'ON' : 'OFF'),
@@ -868,4 +1115,4 @@ if (action === 'add' && st.welcome_msg) await sock.sendMessage(id, { text: st.we
 if (action === 'remove' && st.leave_msg) await sock.sendMessage(id, { text: st.leave_msg.replace(/{user}/g, tag).replace(/{group}/g, gn), mentions: [jidUser] }).catch(() => {});
 }
 }
-module.exports = { loadG, getG, updG, saveG, prosesGrup, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup };
+module.exports = { loadG, getG, updG, saveG, prosesGrup, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks };

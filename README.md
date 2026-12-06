@@ -13,7 +13,7 @@ Bot WhatsApp berbasis Node.js + [Baileys](https://github.com/WhiskeySockets/Bail
 |---|---|
 | **[1] Kirim Pesan** | Kirim pesan ke nomor/grup (delay acak 1–8 dtk antar pesan, maks 50×) — via Baileys atau WhatsApp Cloud API |
 | **[2] Stiker** | Info perintah stiker (`!s`/`.s`/`!stiker`/`.sticker` untuk foto & GIF, `!a`/`.a`/`!sa` untuk video/GIF **5–60 dtk (min 5 detik, maks 1 menit)** — video tanpa audio tetap jadi stiker animasi, voice note hanya bila ada audio) |
-| **[3] Manajemen Grup** | Atur per-grup: aktif/nonaktif, anti-link/channel/forward/virtex/spam/delete/toxic, batas warn, badwords, welcome & leave message, auto-terima permintaan gabung. Semua fitur detail (termasuk auto-kick per aturan) diatur lengkap lewat panel **`.penel`** di chat grup |
+| **[3] Manajemen Grup** | Atur per-grup: aktif/nonaktif, anti-link/channel/forward/virtex/spam/delete/toxic, batas warn, badwords, welcome & leave message, auto-terima permintaan gabung. Semua fitur detail (termasuk auto-kick per aturan) diatur lengkap lewat panel **`.penel`** di chat grup. Pengaturan grup WhatsApp ala [whatsapp-web.js](https://github.com/wwebjs/whatsapp-web.js) (padanan Baileys-nya): `.setmsgadmin/.setinfoadmin/.setaddadmin`, foto grup, `.creategroup/.joingroup/.listgroups`, multi-tambah/kick/promote/demote anggota — lihat tabel pemetaan di bawah |
 | **[4] J.A.R.V.I.S** | Cek sistem, IP publik, Wikipedia (fallback pencarian), cuaca detail, kalkulator aman, QR code, waktu, terjemahan, konversi satuan |
 | **[5] Spam** | Spam pesan terkontrol ke nomor/grup: mode 1 pesan sama atau mode 2 bergilir dari daftar, dukungan variasi acak `{halo|hai|hei}`, delay acak anti-banned (min 2 dtk), maks 100×, wajib konfirmasi ketik `YA`. Hanya mode QR/Pairing (bukan Cloud API); `Ctrl+C` sekali menghentikan spam tanpa mematikan bot, `Ctrl+C` lagi keluar bersih |
 | **[6] Ganti/Tambah/Hapus Akun** | Sub-menu multi-akun: `[1]` ganti ke akun yang sudah ada, `[2]` tambah akun baru, `[3]` **hapus akun permanen** (wajib ketik nama akun untuk konfirmasi; menghapus akun aktif otomatis menutup sesi lalu meminta pilih akun lain/buat baru) |
@@ -23,7 +23,7 @@ Bot WhatsApp berbasis Node.js + [Baileys](https://github.com/WhiskeySockets/Bail
 
 ### Perintah di Chat WhatsApp
 Ketik **`.menu`** di grup untuk daftar lengkap. Ringkasnya:
-- **Grup (admin):** `.penel` (panel admin — lihat & atur semua fitur di bawah ini), `.antilink/.antichannel/.antiforward/.antivirtex/.antispam/.antidelete/.antitoxic/.antisticker/.antimedia/.antimention/.antitelepon/.antiemoji/.welcome on|off`, `.setwelcome/.setleave`, `.setwarn`, `.addbadword/.delbadword`, `.warn/.resetwarn/.cekwarn @user`, `.listwarn`, `.tagall`, `.hidetag`, `.group open|close`, `.gcname/.gcdesk`, `.add/.kick/.promote/.demote`, `.linkgc/.resetlink`, `.ownergc`, `.vote`, `.infogrup`, `.leave`, `.spam <jumlah> [@user] <pesan>` (khusus admin grup, maks 25×, delay 3–8 dtk — spam ke user yang ditag, atau ke grup bila tanpa tag), `.stopspam` (hentikan spam yang berjalan — oleh pengirimnya atau admin)
+- **Grup (admin):** `.penel` (panel admin — lihat & atur semua fitur di bawah ini), `.antilink/.antichannel/.antiforward/.antivirtex/.antispam/.antidelete/.antitoxic/.antisticker/.antimedia/.antimention/.antitelepon/.antiemoji/.welcome on|off`, `.setwelcome/.setleave`, `.setwarn`, `.addbadword/.delbadword`, `.warn/.resetwarn/.cekwarn @user`, `.listwarn`, `.tagall`, `.hidetag`, `.group open|close`, `.setmsgadmin/.setinfoadmin/.setaddadmin on|off`, `.gcname/.gcdesk`, `.setgcpic` (balas foto)`/.delgcpic/.gcpic`, `.add 628xxx,628yyy`, `.kick/.promote/.demote @user @user2` (banyak sekaligus), `.linkgc/.resetlink`, `.ownergc`, `.requests/.approverequest/.rejectrequest`, `.creategroup Nama | 628xxx,628yyy`, `.joingroup <link/kode>`, `.listgroups`, `.vote`, `.infogrup`, `.leave`, `.spam <jumlah> [@user] <pesan>` (khusus admin grup, maks 25×, delay 3–8 dtk — spam ke user yang ditag, atau ke grup bila tanpa tag), `.stopspam` (hentikan spam yang berjalan — oleh pengirimnya atau admin)
 - **Grup (semua anggota):** `!s` (alias `.s`, `!stiker`, `.sticker` — foto/ViewOnce/dokumen gambar/GIF→stiker), `!a` (alias `.a`, `!sa` — video/GIF/ViewOnce→stiker animasi, + voice note bila ada audio; video bisu tetap jadi stiker tanpa voice note), `.rvo` (buka ViewOnce). Stiker animasi dari video/GIF wajib **5–60 detik** — di bawah 5 dtk atau di atas 1 menit ditolak dengan pesan alasannya
 - **J.A.R.V.I.S & Bonus:** `!sysinfo`, `!ip`, `!ping`, `!wiki <topik>`, `!cuaca <kota>`, `!hitung <rumus>`, `!joke`, `!qr <teks/link>`, `!waktu`, `!tr <kode> <teks>` (tanpa kode = ke Indonesia), `!konversi <angka> <dari> <ke>` (panjang/berat/waktu/data/suhu — contoh `!konversi 10 km m`), `!base64 <teks>`, `!unbase64 <kode>`, `!ipinfo [ip/domain]`, `!fakta`, `!quote`
 
@@ -71,6 +71,26 @@ Ketik **`.penel`** (alias `.panel`) di grup — khusus admin. Panel menampilkan 
 - **Kick langsung** (auto-keluarkan dari grup tanpa warn saat melanggar): `kicklink`, `kickchannel`, `kickforward`, `kickvirtex`, `kickspam`, `kicktoxic`, `kicksticker`, `kickmedia`, `kickmention`, `kicktelepon`, `kickemoji`. Kick langsung tetap aktif walau anti pasangannya off.
 - **Auto-terima gabung** (`autoapprove`): menyalakan mode *Persetujuan Bergabung* WhatsApp dan otomatis menyetujui setiap permintaan gabung yang masuk. Tanpa mengaktifkan ini, permintaan pending bisa dikelola manual lewat `.penel requests` / `.penel approve [@user]` / `.penel reject @user`.
 
+### 🧩 Pemetaan whatsapp-web.js ↔ Perintah Bot (implementasi Baileys)
+Bot tetap memakai **Baileys** (tanpa browser/Puppeteer seperti [whatsapp-web.js](https://github.com/wwebjs/whatsapp-web.js)); fitur `GroupChat`/`Client`-nya dipetakan ke perintah chat admin berikut, dijalankan lewat API `sock.*` Baileys yang setara:
+| Fitur whatsapp-web.js | Perintah bot |
+|---|---|
+| `addParticipants(ids)` | `.add 628xxx,628yyy` — satu panggilan massal, laporan status 403 (invite privat)/404/409/419 per nomor |
+| `removeParticipants(ids)` | `.kick @user @user2` (bot & owner grup dilindungi) |
+| `promoteParticipants(ids)` / `demoteParticipants(ids)` | `.promote @user…` / `.demote @user…` |
+| `setSubject()` / `setDescription()` | `.gcname` / `.gcdesk` |
+| `setMessagesAdminsOnly()` | `.setmsgadmin on\|off` (= `.group close\|open`) |
+| `setInfoAdminsOnly()` | `.setinfoadmin on\|off` (Baileys: `locked`/`unlocked`) |
+| `setAddMembersAdminsOnly()` | `.setaddadmin on\|off` (Baileys: `groupMemberAddMode` `admin_add`/`all_member_add`) |
+| `setPicture()` / `deletePicture()` / `getProfilePicUrl()` | `.setgcpic` (balas foto) / `.delgcpic` / `.gcpic` |
+| `getInviteCode()` / `revokeInvite()` | `.linkgc` / `.resetlink` (reset menampilkan link baru) |
+| `getGroupMembershipRequests()` / `approve…` / `reject…` | `.requests`, `.approverequest [@user\|semua]`, `.rejectrequest @user` (juga via `.penel`) |
+| `owner` / `createdAt` / `description` / `participants` | `.ownergc`, dan `.infogrup` kini menampilkan tanggal dibuat, deskripsi, jumlah admin, serta status pesan/info/tambah-anggota/persetujuan-gabung WhatsApp (juga terlihat di ringkasan terminal menu **[3]**) |
+| `leave()` | `.leave` |
+| `client.createGroup()` | `.creategroup Nama \| 628xxx,628yyy` — bot menyapa grup baru & membagikan linknya di chat asal |
+| `client.acceptInvite()` (`joinGroupByInviteCode`) | `.joingroup <link/kode>` |
+| `client.getChats()` (grup) | `.listgroups` — nama, jumlah anggota & ID tiap grup bot |
+
 Bot yang diaktifkan per-grup (`is_allowed`) akan: memoderasi pelanggaran yang aktif (dengan sistem warn → kick saat mencapai batas, atau langsung kick untuk aturan `kick*` yang aktif), menampilkan pesan yang dihapus (anti-delete), menyambut anggota baru, dan — bila `autoapprove` aktif — menerima permintaan gabung secara otomatis.
 
 > **Semua fitur panel default `OFF`** untuk grup baru — tidak ada moderasi/kick/sambutan yang berjalan sebelum admin menyalakannya manual lewat `.penel`, dan semuanya bisa dimatikan lagi kapan saja (`.penel <fitur> off` atau `.penel reset`). Pengaturan grup lama yang sudah tersimpan tidak diubah — panel hanya menambah field baru yang default-nya `OFF`.
@@ -80,6 +100,9 @@ Bot yang diaktifkan per-grup (`is_allowed`) akan: memoderasi pelanggaran yang ak
 npm run check   # validasi sintaks semua file JS
 npm test        # unit test (node --test) + npm run check
 ```
+
+## 📝 Changelog — v1.4.0
+- **Manajemen grup ala whatsapp-web.js** (padanan Baileys di `opsi3_grup.js`, lihat tabel pemetaan): `.add/.kick/.promote/.demote` kini massal dengan laporan status server per peserta (200/403/404/408/409/419, bot & owner grup tidak bisa dikeluarkan); trio pengaturan WhatsApp `.setmsgadmin` (=`.group`), `.setinfoadmin` (locked/unlocked), `.setaddadmin` (`groupMemberAddMode`); foto grup `.setgcpic/.delgcpic/.gcpic`; `.creategroup/.joingroup/.listgroups`; alias permintaan gabung `.requests/.approverequest/.rejectrequest` di luar `.penel`; `.resetlink` kini menampilkan link baru dan melaporkan error (dulu selalu diklaim berhasil); `.infogrup` menampilkan dibuat/deskripsi/jumlah admin/pengaturan WA, dan ringkasan setting WA juga muncul di terminal menu **[3]**.
 
 ## 📝 Changelog — v1.3.1
 - **Durasi stiker animasi kini minimal 5 detik, maksimal 1 menit (60 detik)** — sebelumnya maksimal 25 detik tanpa batas bawah. Video/GIF yang di luar rentang ditolak dengan pesan jelas berisi durasi terbaca; durasi dibaca dari metadata WA, dan untuk dokumen/GIF tanpa metadata dari probe ffprobe (`durasiDariBuffer`). Tangga kompresi animasi disesuaikan: durasi penuh sampai 60 dtk dipertahankan selama fps/kualitas yang diturunkan masih membuat webp ≤ 1 MB.
@@ -122,7 +145,7 @@ terminal.js       Entry point, menu CLI 1-8, login QR/pairing/Cloud API, gracefu
 util.js           Normalisasi nomor/JID, spin teks, stream->buffer, delay yang bisa di-abort
 opsi1_pesan.js    Kirim pesan berantai (delay anti-banned, spin, retry)
 opsi2_stiker.js   Foto/GIF/video (animasi 5–60 dtk)/ViewOnce/dokumen/ephemeral -> stiker WhatsApp (ffmpeg + timeout, animasi dikompresi ≤1 MB, audio opsional)
-opsi3_grup.js     Moderasi & perintah grup, anti-delete, cache config atomik + cache metadata
+opsi3_grup.js     Moderasi & perintah grup ala whatsapp-web.js (multi-peserta massal, setting WA, foto/buat/gabung grup), anti-delete, cache config atomik + cache metadata
 opsi4_jarvis.js   Tools: sysinfo, IP/IP info, Wikipedia, cuaca, kalkulator aman, QR, bonus tools
 opsi5_spam.js     Spam terkontrol: spin teks, rotasi pesan, lock anti-double-spam, .stopspam
 opsi9_adb.js      ADB Console lokal (menu 9): perangkat sendiri via USB/WiFi debugging
