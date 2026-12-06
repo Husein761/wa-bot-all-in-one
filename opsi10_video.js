@@ -9,7 +9,7 @@ const path = require('path');
 const { execFile, spawn } = require('child_process');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
 const { streamKeBuffer, idUnik } = require('./util');
-const { bukaWrapper, teksPesan } = require('./opsi2_stiker');
+const { bukaWrapper, teksPesan, angkaFileLength } = require('./opsi2_stiker');
 
 const WARNA = {
   keyword: '0xFF5C77',
@@ -424,79 +424,256 @@ async function buatVideoLirik(opsi) {
 
 // ----- Handler chat WhatsApp --------------------------------------------------
 
-const EXT_AUDIO = { 'audio/mpeg': '.mp3', 'audio/mp4': '.m4a', 'audio/x-m4a': '.m4a', 'audio/ogg': '.ogg', 'audio/wav': '.wav', 'audio/x-wav': '.wav', 'audio/webm': '.webm' };
+const EXT_AUDIO = {
+  'audio/mpeg': '.mp3', 'audio/mp4': '.m4a', 'audio/x-m4a': '.m4a', 'audio/ogg': '.ogg',
+  'audio/wav': '.wav', 'audio/x-wav': '.wav', 'audio/webm': '.webm', 'audio/aac': '.aac',
+  'audio/flac': '.flac', 'audio/x-flac': '.flac', 'audio/amr': '.amr',
+  'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov', 'video/x-matroska': '.mkv', 'video/3gpp': '.3gp'
+};
+
+// Teks lirik apa pun bentuknya (LRC / SRT / polos) -> baris bertimestamp.
+function uraiLirik(teks, durasi) {
+  const t = String(teks || '');
+  const lrc = uraiLrc(t);
+  if (lrc.length) return lrc;
+  if (/-->/.test(t)) {
+    const srt = uraiSrt(t);
+    if (srt.length) return srt;
+  }
+  const polos = barisDariTeks(t);
+  return polos.length ? bagiWaktuRata(polos, durasi, 0) : [];
+}
+
+function mimeDasar(node) {
+  return String(node?.mimetype || '').toLowerCase().split(';')[0].trim();
+}
+
+function konteksPesan(direct) {
+  return direct.extendedTextMessage?.contextInfo || direct.audioMessage?.contextInfo ||
+    direct.videoMessage?.contextInfo || direct.documentMessage?.contextInfo || direct.imageMessage?.contextInfo;
+}
+
+// Sumber media untuk video lirik, ala stiker: pesan langsung (audio/video
+// ber-caption, atau dokumen audio/video) didahulukan, lalu pesan yang dibalas.
+// Video diterima sebagai sumber — stream audionya diambil ffmpeg saat render.
+function sumberDariSatuPesan(p) {
+  if (!p) return null;
+  if (p.audioMessage) return { node: p.audioMessage, tipeDownload: 'audio', jenis: 'audio' };
+  if (p.videoMessage) return { node: p.videoMessage, tipeDownload: 'video', jenis: 'video' };
+  if (p.documentMessage) {
+    const mt = mimeDasar(p.documentMessage);
+    if (/^audio\//.test(mt)) return { node: p.documentMessage, tipeDownload: 'document', jenis: 'audio' };
+    if (/^video\//.test(mt)) return { node: p.documentMessage, tipeDownload: 'document', jenis: 'video' };
+  }
+  return null;
+}
+
+function sumberMediaDariPesan(mc) {
+  const direct = bukaWrapper(mc);
+  const langsung = sumberDariSatuPesan(direct);
+  if (langsung) return langsung;
+  const quoted = konteksPesan(direct)?.quotedMessage;
+  return quoted ? sumberDariSatuPesan(bukaWrapper(quoted)) : null;
+}
 
 function audioDariPesan(mc) {
-  const cek = (p) => {
-    if (!p) return null;
-    if (p.audioMessage) return { node: p.audioMessage, tipeDownload: 'audio' };
-    if (p.documentMessage && /^audio\//.test(p.documentMessage.mimetype || '')) return { node: p.documentMessage, tipeDownload: 'document' };
-    return null;
-  };
-  const langsung = cek(bukaWrapper(mc));
-  if (langsung) return langsung;
-  const direct = bukaWrapper(mc);
-  const ctx = direct.extendedTextMessage?.contextInfo || direct.audioMessage?.contextInfo || direct.documentMessage?.contextInfo;
-  return ctx?.quotedMessage ? cek(bukaWrapper(ctx.quotedMessage)) : null;
+  const s = sumberMediaDariPesan(mc);
+  return s && s.jenis === 'audio' ? s : null;
 }
 
+// Dokumen lirik (.lrc/.srt/.txt) langsung atau yang dibalas.
+function dokumenLirikDariPesan(mc) {
+  const cek = (p) => {
+    if (!p?.documentMessage) return null;
+    const d = p.documentMessage;
+    const fn = String(d.fileName || '');
+    if (/\.(lrc|srt|txt)$/i.test(fn) || /^text\//.test(mimeDasar(d))) return { node: d, nama: fn };
+    return null;
+  };
+  const direct = bukaWrapper(mc);
+  const langsung = cek(direct);
+  if (langsung) return langsung;
+  const quoted = konteksPesan(direct)?.quotedMessage;
+  return quoted ? cek(bukaWrapper(quoted)) : null;
+}
+
+const PERINTAH_VIDEO_LIRIK = ['videolirik', 'vidlirik', 'lirikvideo', 'vlyric', 'vl', 'lirik'];
 function perintahVideoLirik(teks) {
-  const m = /^[!.](videolirik|vidlirik|vlyric|lirikvideo)(?=\s|$)/i.exec(String(teks || ''));
+  const m = new RegExp('^[!.](' + PERINTAH_VIDEO_LIRIK.join('|') + ')(?=\\s|$)', 'i').exec(String(teks || '').trim());
   return m ? { perintah: m[1].toLowerCase() } : null;
 }
+
+// ----- Alur dua langkah lewat WA (ala stiker tapi tanpa wajib quoted) --------
+// Pengguna boleh mengetik `!vl Judul` dulu; bot mengingatnya 5 menit per
+// (chat, pengirim) — selama itu lirik multi-baris/.lrc dan audio/video
+// berikutnya dari orang yang sama langsung dipakai, urutan bebas.
+const PENDING_TTL_MS = 5 * 60 * 1000;
+const pendingVideoLirik = new Map();
+
+function kunciPendingVideoLirik(msg) {
+  const jid = msg.key?.remoteJid || '';
+  const sender = msg.key?.participant || msg.key?.participantPn || jid;
+  return jid + '|' + sender;
+}
+
+function ambilPendingVideoLirik(kunci) {
+  const p = pendingVideoLirik.get(kunci);
+  if (!p) return null;
+  if (Date.now() > p.kedaluwarsa) { pendingVideoLirik.delete(kunci); return null; }
+  return p;
+}
+
+function simpanPendingVideoLirik(kunci, isi) {
+  const kini = Date.now();
+  for (const [k, v] of pendingVideoLirik) if (kini > v.kedaluwarsa) pendingVideoLirik.delete(k);
+  while (pendingVideoLirik.size >= 100) {
+    const tertua = pendingVideoLirik.keys().next().value;
+    if (tertua === undefined) break;
+    pendingVideoLirik.delete(tertua);
+  }
+  const lama = pendingVideoLirik.get(kunci) || {};
+  pendingVideoLirik.set(kunci, {
+    judul: isi.judul ?? lama.judul ?? '',
+    teksLirik: isi.teksLirik ?? lama.teksLirik ?? '',
+    kedaluwarsa: kini + PENDING_TTL_MS
+  });
+}
+
+function probeAdaAudioFile(file) {
+  return new Promise((res) => execFile('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', file], { timeout: 15000 }, (e, stdout) => {
+    if (e) return res(null);
+    return res(String(stdout || '').trim().length > 0);
+  }));
+}
+
+async function unduhTeksDokumen(node, unduh) {
+  const buf = await streamKeBuffer(await unduh(node, 'document'));
+  if (!buf.length) throw new Error('file lirik kosong (0 byte)');
+  if (buf.length > 2 * 1024 * 1024) throw new Error('file lirik terlalu besar (maks 2 MB)');
+  return buf.toString('utf8');
+}
+
+const TEKS_BANTUAN_VIDEO = '🎵 *Video Lirik Otomatis*\nMana pun caranya (maks media 25 MB):\n1️⃣ Kirim *audio/video* dengan caption `!vl Judul Lagu` lalu baris-baris lirik di baris berikutnya.\n2️⃣ *Balas* pesan audio/video dengan perintah + lirik yang sama.\n3️⃣ Dua langkah: ketik `!vl Judul Lagu` dulu, lalu kirim lirik (multi-baris atau file .lrc/.srt yang dibalas `!vl`) & audionya dalam 5 menit.\n\nLirik bisa LRC bertimestamp (`[00:12.00] …`), SRT, atau teks polos. Tanpa lirik: bot mencoba transkrip otomatis bila `whisper` terinstall. Batalkan langkah dengan `!vl batal`.';
 
 async function prosesVideoLirik(sock, msg, log = console.log, deps = {}) {
   const jid = msg.key.remoteJid;
   const mc = msg.message || {};
+  const dibuka = bukaWrapper(mc);
   // teksPesan() tidak membaca caption audioMessage — ambil manual dari node-nya.
-  const teksFull = teksPesan(mc) || bukaWrapper(mc).audioMessage?.caption || mc.caption || '';
-  const cmd = perintahVideoLirik(teksFull.trim());
-  if (!cmd) return false;
+  const teksFull = teksPesan(mc) || dibuka.audioMessage?.caption || dibuka.documentMessage?.caption || '';
+  const teksTrim = teksFull.trim();
+  const cmd = perintahVideoLirik(teksTrim);
+  const kunci = kunciPendingVideoLirik(msg);
   const balas = (teks) => sock.sendMessage(jid, { text: teks }, { quoted: msg }).catch(() => {});
   const unduh = deps.unduhMedia || downloadContentFromMessage;
-
-  // Judul hanya bila ditulis di baris yang sama dengan perintah; selain itu
-  // semua baris berikutnya adalah lirik.
-  const sisa = teksFull.trim().slice(cmd.perintah.length + 1);
+  let audio = null;
   let judul = '';
-  let teksLirik = sisa.trim();
-  if (/^[ \t]/.test(sisa)) {
-    const barisPertama = sisa.split('\n')[0].trim();
-    judul = barisPertama;
-    teksLirik = sisa.slice(sisa.indexOf('\n') + 1).trim();
-  }
+  let teksLirik = '';
 
-  const audio = audioDariPesan(mc);
-  if (!audio) {
-    await balas('🎵 *Video Lirik Otomatis*\nKirim audio (mp3) dengan caption, atau balas pesan audio, berisi — judul di baris perintah dan lirik di baris berikutnya:\n\n`!videolirik Judul Lagu`\n`baris lirik 1`\n`baris lirik 2`\n\nBisa juga lirik ber-timestamp LRC (`[00:12.00] lirik…`). Tanpa lirik: bot mencoba transkrip otomatis bila `whisper` terinstall di server.');
-    return true;
+  if (cmd) {
+    // Judul hanya bila ditulis di baris yang sama dengan perintah; selain itu
+    // semua baris berikutnya adalah lirik.
+    const sisa = teksTrim.slice(cmd.perintah.length + 1);
+    if (/^[ \t]/.test(sisa)) {
+      judul = sisa.split('\n')[0].trim();
+      const idxBaris = sisa.indexOf('\n');
+      teksLirik = idxBaris >= 0 ? sisa.slice(idxBaris + 1).trim() : '';
+    } else {
+      teksLirik = sisa.trim();
+    }
+    if (judul.toLowerCase() === 'batal' && !teksLirik) {
+      pendingVideoLirik.delete(kunci);
+      await balas('✅ Langkah video lirik dibatalkan — pending dihapus.');
+      return true;
+    }
+    audio = sumberMediaDariPesan(mc);
+    if (audio) {
+      const pen = ambilPendingVideoLirik(kunci);
+      if (pen) {
+        if (!judul) judul = pen.judul || '';
+        if (!teksLirik) teksLirik = pen.teksLirik || '';
+      }
+    }
+    if (!audio) {
+      // Belum ada media: simpan sebagai pending dua-langkah (judul/lirik
+      // boleh menyusul), atau ambil lirik dari dokumen yang dibalas/dikirim.
+      try {
+        const dok = dokumenLirikDariPesan(mc);
+        if (dok) {
+          teksLirik = await unduhTeksDokumen(dok.node, unduh);
+          if (!judul) judul = dok.nama.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+        }
+      } catch (e) {
+        await balas('❌ Gagal membaca file lirik: ' + String(e.message || e).trim().split('\n').pop());
+        return true;
+      }
+      simpanPendingVideoLirik(kunci, { judul, teksLirik });
+      if (teksLirik) {
+        await balas('📝 Lirik *' + (judul || 'video lirik') + '* tersimpan. Sekarang kirim *audio/video* lagunya (5 menit) — atau balas `!vl batal` untuk membatalkan.');
+      } else {
+        await balas(TEKS_BANTUAN_VIDEO);
+      }
+      return true;
+    }
+  } else {
+    // Bukan perintah: hanya ditangani bila ada pending dua-langkah dari
+    // pengirim yang sama, dan isinya memang lanjutan proses (media/lirik).
+    const pen = ambilPendingVideoLirik(kunci);
+    if (!pen) return false;
+    audio = sumberMediaDariPesan(mc);
+    if (audio) {
+      judul = pen.judul || '';
+      teksLirik = pen.teksLirik || teksTrim || '';
+    } else {
+      try {
+        const dok = dokumenLirikDariPesan(mc);
+        if (dok) {
+          simpanPendingVideoLirik(kunci, { teksLirik: await unduhTeksDokumen(dok.node, unduh) });
+          await balas('📝 Lirik dari *' + (dok.nama || 'file lirik') + '* tersimpan. Sekarang kirim *audio/video* lagunya (5 menit).');
+          return true;
+        }
+      } catch (e) {
+        await balas('❌ Gagal membaca file lirik: ' + String(e.message || e).trim().split('\n').pop());
+        return true;
+      }
+      // Teks polos multi-baris = lirik susulan. Satu baris dibiarkan lewat
+      // agar obrolan normal tidak tertelan pending.
+      if (teksTrim && !/^[!./]/.test(teksTrim) && /\n/.test(teksTrim)) {
+        simpanPendingVideoLirik(kunci, { teksLirik: teksTrim });
+        await balas('📝 Lirik tersimpan. Sekarang kirim *audio/video* lagunya (5 menit) — ketik `!vl batal` untuk membatalkan.');
+        return true;
+      }
+      return false;
+    }
   }
-  const mt = (audio.node.mimetype || '').toLowerCase();
+  const mt = mimeDasar(audio.node);
   const namaBersih = slugJudul(judul || (audio.node.fileName || '').replace(/\.[^.]+$/, '') || 'lagu');
   if (!judul) judul = namaBersih.replace(/_/g, ' ');
 
   const dirTemp = path.join(__dirname, 'temp');
   fs.mkdirSync(dirTemp, { recursive: true });
   const id = idUnik();
-  const ext = EXT_AUDIO[mt] || '.mp3';
+  const ext = EXT_AUDIO[mt] || (audio.jenis === 'video' ? '.mp4' : '.mp3');
   const pathAudio = path.join(dirTemp, id + '_aud' + ext);
   const pathVideo = path.join(dirTemp, id + '_lirik.mp4');
   try {
-    const ukuranMeta = Number(audio.node.fileLength || 0);
-    if (ukuranMeta > 25 * 1024 * 1024) { await balas('❌ Audio terlalu besar (maks 25 MB).'); return true; }
-    await balas('🎬 Menerima audio, membuat video lirik *' + judul + '*… (render 1080×1920 bisa beberapa menit)');
+    const ukuranMeta = angkaFileLength(audio.node.fileLength);
+    if (ukuranMeta > 25 * 1024 * 1024) { await balas('❌ Media terlalu besar (maks 25 MB).'); return true; }
+    if (!(await cekFFmpegVideo())) { await balas('❌ ffmpeg (libx264/aac) belum terinstall di server. Install: *sudo apt install -y ffmpeg* (Termux: *pkg install ffmpeg*), lalu restart bot.'); return true; }
+    if (renderSedangBerjalan()) { await balas('⏳ Bot sedang me-render video lirik lain — tunggu selesai, lalu kirim ulang perintahnya ya.'); return true; }
+    await balas('🎬 Menerima media, membuat video lirik *' + judul + '*… (render 1080×1920 bisa beberapa menit)');
     const buf = await streamKeBuffer(await unduh(audio.node, audio.tipeDownload));
-    if (!buf.length) throw new Error('unduhan audio kosong (0 byte)');
-    if (buf.length > 25 * 1024 * 1024) throw new Error('audio terlalu besar setelah diunduh (' + buf.length + ' byte)');
+    if (!buf.length) throw new Error('unduhan media kosong (0 byte)');
+    if (buf.length > 25 * 1024 * 1024) throw new Error('media terlalu besar setelah diunduh (' + buf.length + ' byte)');
     fs.writeFileSync(pathAudio, buf);
+    if ((await probeAdaAudioFile(pathAudio)) === false) {
+      await balas('❌ Media ini tidak punya stream audio — video lirik butuh lagu/audio di dalamnya. Kirim audio, atau video yang ada suaranya.');
+      return true;
+    }
     let durasi = Number(audio.node.seconds || 0) || null;
     if (!durasi) durasi = await durasiAudioFile(pathAudio);
 
-    let barisWaktu = uraiLrc(teksLirik);
-    if (!barisWaktu.length) {
-      const polos = barisDariTeks(teksLirik);
-      if (polos.length) barisWaktu = bagiWaktuRata(polos, durasi, 0);
-    }
+    let barisWaktu = uraiLirik(teksLirik, durasi);
     if (!barisWaktu.length) {
       if (await cekWhisper()) {
         await balas('🎧 Tanpa lirik — mentranskrip vokal otomatis (whisper, bisa beberapa menit)…');
@@ -504,7 +681,7 @@ async function prosesVideoLirik(sock, msg, log = console.log, deps = {}) {
       }
     }
     if (!barisWaktu.length) {
-      await balas('❌ Belum ada lirik. Kirim ulang dengan lirik di pesan yang sama:\n`!videolirik ' + judul + '`\n`baris lirik 1`\n`baris lirik 2`\natau lirik LRC bertimestamp `[00:12.00] …`. Transkrip otomatis butuh `whisper` di server (pip install openai-whisper).');
+      await balas('❌ Belum ada lirik. Kirim ulang:\n`!vl ' + judul + '`\n`baris lirik 1`\n`baris lirik 2`\nlalu kirim audionya — atau sertakan lirik LRC bertimestamp `[00:12.00] …` di caption/balasan audio. Transkrip otomatis butuh `whisper` di server (pip install openai-whisper).');
       return true;
     }
     const hasil = await buatVideoLirik(Object.assign({
@@ -523,13 +700,15 @@ async function prosesVideoLirik(sock, msg, log = console.log, deps = {}) {
     await balas('❌ Gagal membuat video lirik: ' + detail);
     return true;
   } finally {
+    pendingVideoLirik.delete(kunci);
     [pathAudio, pathVideo].forEach((f) => { try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch (_) {} });
   }
 }
 
 module.exports = {
   prosesVideoLirik, buatVideoLirik, bangunFilter, cekFFmpegVideo, cekWhisper, renderSedangBerjalan,
-  uraiLrc, uraiSrt, barisDariTeks, bagiWaktuRata, normalisasiBarisWaktu,
+  uraiLrc, uraiSrt, uraiLirik, barisDariTeks, bagiWaktuRata, normalisasiBarisWaktu,
   kodekanBaris, escapeDrawtext, slugJudul, namaKode, perintahVideoLirik, audioDariPesan,
+  sumberMediaDariPesan, dokumenLirikDariPesan, pendingVideoLirik,
   durasiAudioFile, transkripOtomatis, WARNA
 };

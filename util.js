@@ -119,4 +119,21 @@ function hapusAkunSesi(dirSesi, nama) {
   return true;
 }
 
-module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi };
+// Sesi dianggap sudah login bila penautan perangkat pernah selesai.
+// Jangan hanya mengandalkan creds.registered: di Baileys 7 flag itu hanya
+// diset true pada jalur pairing-code tertentu — setelah tautan QR/pairing
+// selesai dan tersimpan di disk isinya tetap false, padahal creds.me.id dan
+// creds.account sudah terisi. Kalau hanya `registered` yang dicek, bot
+// mengira sesi baru di setiap start dan menampilkan QR/pairing terus.
+// Sebaliknya me.name '~' adalah placeholder Baileys saat pairing code baru
+// diminta tapi belum ditautkan — itu belum login.
+function sesiSudahLogin(creds) {
+  if (!creds || typeof creds !== 'object') return false;
+  if (creds.registered) return true;
+  const me = creds.me;
+  if (!me?.id) return false;
+  if (creds.account) return true;
+  return Boolean(me.name && me.name !== '~');
+}
+
+module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin };

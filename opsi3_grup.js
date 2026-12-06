@@ -287,7 +287,7 @@ function updG(jid, u) {
 const streamToBuf = streamKeBuffer;
 
 // Perintah bot yang dikecualikan dari moderasi & tidak perlu masuk cache anti-delete.
-const RE_PERINTAH_BOT = /^(!|\.)(s|a|sa|stiker|sticker|ping|wiki|cuaca|hitung|kalkulator|qr|ip|ipinfo|sysinfo|jarvis|joke|menu|help|bantuan|rvo|readviewonce|penel|panel|spam|stopspam|waktu|time|jam|fakta|quote|kutipan|base64|unbase64|decode64|translate|tr|konversi|convert|add|kick|promote|demote|setmsgadmin|setinfoadmin|setaddadmin|setgcpic|setfotogrup|delgcpic|hapusfotogrup|gcpic|fotogrup|creategroup|buatgrup|joingroup|gabunggrup|listgroups|daftargrup|requests|requestlist|joinrequests|approverequest|rejectrequest)(?=\s|$)/i;
+const RE_PERINTAH_BOT = /^(!|\.)(s|a|sa|stiker|sticker|ping|wiki|cuaca|hitung|kalkulator|qr|ip|ipinfo|sysinfo|jarvis|joke|menu|help|bantuan|videolirik|vidlirik|lirikvideo|vlyric|vl|lirik|rvo|readviewonce|penel|panel|spam|stopspam|waktu|time|jam|fakta|quote|kutipan|base64|unbase64|decode64|translate|tr|konversi|convert|add|kick|promote|demote|setmsgadmin|setinfoadmin|setaddadmin|setgcpic|setfotogrup|delgcpic|hapusfotogrup|gcpic|fotogrup|creategroup|buatgrup|joingroup|gabunggrup|listgroups|daftargrup|requests|requestlist|joinrequests|approverequest|rejectrequest)(?=\s|$)/i;
 
 function labelMediaPesan(mc) {
   if (mc.stickerMessage) return '[Stiker]';
@@ -329,6 +329,92 @@ async function prosesPesanDihapus(sock, updates) {
   }
 }
 
+// Teks menu WA (.menu) — dipakai di grup (prosesGrup) dan di chat pribadi
+// (prosesMenuPrivat), supaya akses fitur—termasuk opsi 10 (!vl)—terlihat tanpa
+// harus masuk grup dulu.
+function teksMenuWA() {
+  return [
+    "*🤖 DAFTAR PERINTAH WA-BOT ALL-IN-ONE*",
+    "",
+    "*🛡️ MANAJEMEN GRUP (Admin Grup)*",
+    "• *.antilink on/off* — Blokir tautan/link",
+    "• *.antichannel on/off* — Blokir link saluran WA",
+    "• *.antitoxic on/off* — Filter kata kasar",
+    "• *.antispam on/off* — Cegah spam pesan beruntun",
+    "• *.antiforward on/off* — Blokir pesan terusan",
+    "• *.antivirtex on/off* — Cegah pesan panjang/bug",
+    "• *.antidelete on/off* — Lihat pesan yang dihapus",
+    "• *.welcome on/off* — Pesan sambutan masuk/keluar",
+    "• *.setwelcome <teks>* — Ubah teks welcome ({user}, {group})",
+    "• *.setleave <teks>* — Ubah teks leave ({user}, {group})",
+    "• *.setwarn <angka>* — Atur batas warn sebelum kick",
+    "• *.addbadword <kata>* — Tambah kata terlarang",
+    "• *.delbadword <kata>* — Hapus kata terlarang",
+    "• *.warn @user* / *.resetwarn @user* — Beri/reset warn",
+    "• *.cekwarn @user* / *.listwarn* — Lihat warn anggota",
+    "• *.stopspam* — Hentikan spam grup yang sedang berjalan",
+    "• *.tagall <pesan>* — Tag semua anggota grup",
+    "• *.hidetag <pesan>* — Tag tersembunyi semua anggota",
+    "• *.group open/close* — Buka atau tutup grup (hanya admin bisa kirim pesan bila close)",
+    "• *.setmsgadmin on/off* — Sama seperti .group close/open: hanya admin boleh kirim pesan",
+    "• *.setinfoadmin on/off* — Hanya admin boleh ubah nama/deskripsi/foto grup",
+    "• *.setaddadmin on/off* — Hanya admin boleh tambah anggota baru",
+    "• *.gcname <nama>* / *.gcdesk <teks>* — Ubah nama/deskripsi",
+    "• *.setgcpic* (balas foto) / *.delgcpic* / *.gcpic* — Ganti/hapus/lihat foto grup",
+    "• *.add 628xxx,628yyy* / *.kick @user @user2* — Tambah/keluarkan anggota (bisa banyak sekaligus)",
+    "• *.promote @user* / *.demote @user* — Jadikan/cabut admin grup (bisa banyak sekaligus)",
+    "• *.linkgc* / *.resetlink* — Ambil/reset link undangan (reset menampilkan link baru)",
+    "• *.ownergc* — Cek pembuat asli grup",
+    "• *.requests* / *.approverequest @user* / *.rejectrequest @user* — Kelola permintaan gabung",
+    "• *.creategroup Nama | 628xxx,628yyy* — Buat grup baru",
+    "• *.joingroup <link/kode>* — Bot bergabung ke grup via link undangan",
+    "• *.listgroups* — Daftar semua grup yang dimasuki bot",
+    "• *.vote Judul | Opsi1 | Opsi2* — Buat polling grup",
+    "• *.infogrup* — Cek status pengaturan grup",
+    "• *.penel* — Panel admin: semua fitur, auto-kick per aturan, auto terima gabung",
+    "• *.leave* — Keluarkan bot dari grup",
+    "",
+    "*🎨 STIKER & MEDIA (Semua Anggota)*",
+    "• *.rvo* — Buka foto/video sekali lihat (ViewOnce)",
+    "• *!s* (alias *.s*, *!stiker*) — Ubah foto/GIF menjadi stiker",
+    "• *!a* (alias *.a*) — Ubah video/GIF (5–60dtk, maks 1 menit) menjadi stiker animasi; voice note menyusul bila ada audio",
+    "",
+    "*🎬 VIDEO LIRIK OTOMATIS [Opsi 10] (Semua Anggota)*",
+    "• *!vl Judul* (alias *!videolirik*, *.vidlirik*, *!lirikvideo*, *!lirik*) — Kirim audio/video dengan caption perintah + lirik di baris berikutnya, atau balas audio/video dengan perintah itu; bot membalas MP4 lirik OLED 9:16 (maks media 25 MB)",
+    "• Dua langkah ala stiker: ketik *!vl Judul* dulu, lalu kirim lirik multi-baris / file .lrc yang dibalas *!vl* & audionya dalam 5 menit — *!vl batal* untuk membatalkan. Tanpa lirik dicoba transkrip otomatis (whisper)",
+    "",
+    "*🧠 J.A.R.V.I.S & UTILITAS*",
+    "• *!sysinfo* / *!ip* — Cek status server & IP publik",
+    "• *!ping* — Cek kecepatan respon bot",
+    "• *!wiki <topik>* — Cari ringkasan Wikipedia",
+    "• *!cuaca <kota>* — Cek prakiraan cuaca",
+    "• *!hitung <rumus>* — Kalkulator cepat (sqrt/abs/dll)",
+    "• *!qr <teks/link>* — Buat gambar QR Code",
+    "• *!joke* — Lelucon acak",
+    "• *!waktu* — Waktu WIB/WITA/WIT sekarang",
+    "• *!tr <kode> <teks>* — Terjemahkan (contoh: !tr en halo)",
+    "• *!konversi 10 km m* — Konversi satuan/suhu",
+    "• *!base64 <teks>* / *!unbase64 <kode>* — Encode/decode Base64",
+    "• *!ipinfo [ip/domain]* — Info ISP/kota/negara IP",
+    "• *!fakta* / *!quote* — Fakta acak & quote inspiratif",
+    "",
+    "*👨‍💻 Pembuat: Husein761*",
+    "• Instagram: https://www.instagram.com/hsnn.2014/"
+  ].join("\n");
+}
+
+// .menu/.help di chat pribadi — prosesGrup hanya berjalan di grup (@g.us),
+// jadi tanpa ini pengguna yang chat langsung ke nomor bot tidak melihat menu.
+async function prosesMenuPrivat(sock, msg) {
+  const jid = msg.key?.remoteJid;
+  if (!jid || jid.endsWith('@g.us') || msg.key.fromMe) return false;
+  const mc = msg.message || {};
+  const txt = (mc.conversation || mc.extendedTextMessage?.text || '').trim();
+  if (!/^[.!\/](menu|help|bantuan)$/i.test(txt)) return false;
+  await sock.sendMessage(jid, { text: teksMenuWA() }, { quoted: msg });
+  return true;
+}
+
 async function prosesGrup(sock, msg, log = console.log) {
   const jid = msg.key.remoteJid;
   if (!jid || !jid.endsWith('@g.us') || msg.key.fromMe) return false;
@@ -346,7 +432,7 @@ async function prosesGrup(sock, msg, log = console.log) {
   // bila bot sudah admin di grup ini (null = tidak bisa dipastikan, abaikan).
   const botAdmin = botAdalahAdmin(meta, sock);
   const mc = msg.message || {};
-  const txt = (mc.conversation || mc.extendedTextMessage?.text || mc.imageMessage?.caption || mc.videoMessage?.caption || '').trim();
+  const txt = (mc.conversation || mc.extendedTextMessage?.text || mc.imageMessage?.caption || mc.videoMessage?.caption || mc.audioMessage?.caption || mc.documentMessage?.caption || '').trim();
 
   // Simpan teks/media ke cache untuk fitur Anti-Delete (perintah bot dilewati).
   // Media hanya dicatat label+caption-nya — isi berkasnya tidak disimpan di memori.
@@ -363,71 +449,7 @@ async function prosesGrup(sock, msg, log = console.log) {
   }
 
     if (/^[.!\/](menu|help|bantuan)$/i.test(txt)) {
-    const daftarMenu = [
-      "*🤖 DAFTAR PERINTAH WA-BOT ALL-IN-ONE*",
-      "",
-      "*🛡️ MANAJEMEN GRUP (Admin Grup)*",
-      "• *.antilink on/off* — Blokir tautan/link",
-      "• *.antichannel on/off* — Blokir link saluran WA",
-      "• *.antitoxic on/off* — Filter kata kasar",
-      "• *.antispam on/off* — Cegah spam pesan beruntun",
-      "• *.antiforward on/off* — Blokir pesan terusan",
-      "• *.antivirtex on/off* — Cegah pesan panjang/bug",
-      "• *.antidelete on/off* — Lihat pesan yang dihapus",
-      "• *.welcome on/off* — Pesan sambutan masuk/keluar",
-      "• *.setwelcome <teks>* — Ubah teks welcome ({user}, {group})",
-      "• *.setleave <teks>* — Ubah teks leave ({user}, {group})",
-      "• *.setwarn <angka>* — Atur batas warn sebelum kick",
-      "• *.addbadword <kata>* — Tambah kata terlarang",
-      "• *.delbadword <kata>* — Hapus kata terlarang",
-      "• *.warn @user* / *.resetwarn @user* — Beri/reset warn",
-      "• *.cekwarn @user* / *.listwarn* — Lihat warn anggota",
-      "• *.stopspam* — Hentikan spam grup yang sedang berjalan",
-      "• *.tagall <pesan>* — Tag semua anggota grup",
-      "• *.hidetag <pesan>* — Tag tersembunyi semua anggota",
-      "• *.group open/close* — Buka atau tutup grup (hanya admin bisa kirim pesan bila close)",
-      "• *.setmsgadmin on/off* — Sama seperti .group close/open: hanya admin boleh kirim pesan",
-      "• *.setinfoadmin on/off* — Hanya admin boleh ubah nama/deskripsi/foto grup",
-      "• *.setaddadmin on/off* — Hanya admin boleh tambah anggota baru",
-      "• *.gcname <nama>* / *.gcdesk <teks>* — Ubah nama/deskripsi",
-      "• *.setgcpic* (balas foto) / *.delgcpic* / *.gcpic* — Ganti/hapus/lihat foto grup",
-      "• *.add 628xxx,628yyy* / *.kick @user @user2* — Tambah/keluarkan anggota (bisa banyak sekaligus)",
-      "• *.promote @user* / *.demote @user* — Jadikan/cabut admin grup (bisa banyak sekaligus)",
-      "• *.linkgc* / *.resetlink* — Ambil/reset link undangan (reset menampilkan link baru)",
-      "• *.ownergc* — Cek pembuat asli grup",
-      "• *.requests* / *.approverequest @user* / *.rejectrequest @user* — Kelola permintaan gabung",
-      "• *.creategroup Nama | 628xxx,628yyy* — Buat grup baru",
-      "• *.joingroup <link/kode>* — Bot bergabung ke grup via link undangan",
-      "• *.listgroups* — Daftar semua grup yang dimasuki bot",
-      "• *.vote Judul | Opsi1 | Opsi2* — Buat polling grup",
-      "• *.infogrup* — Cek status pengaturan grup",
-      "• *.penel* — Panel admin: semua fitur, auto-kick per aturan, auto terima gabung",
-      "• *.leave* — Keluarkan bot dari grup",
-      "",
-      "*🎨 STIKER & MEDIA (Semua Anggota)*",
-      "• *.rvo* — Buka foto/video sekali lihat (ViewOnce)",
-      "• *!s* (alias *.s*, *!stiker*) — Ubah foto/GIF menjadi stiker",
-      "• *!a* (alias *.a*) — Ubah video/GIF (5–60dtk, maks 1 menit) menjadi stiker animasi; voice note menyusul bila ada audio",
-      "",
-      "*🧠 J.A.R.V.I.S & UTILITAS*",
-      "• *!sysinfo* / *!ip* — Cek status server & IP publik",
-      "• *!ping* — Cek kecepatan respon bot",
-      "• *!wiki <topik>* — Cari ringkasan Wikipedia",
-      "• *!cuaca <kota>* — Cek prakiraan cuaca",
-      "• *!hitung <rumus>* — Kalkulator cepat (sqrt/abs/dll)",
-      "• *!qr <teks/link>* — Buat gambar QR Code",
-      "• *!joke* — Lelucon acak",
-      "• *!waktu* — Waktu WIB/WITA/WIT sekarang",
-      "• *!tr <kode> <teks>* — Terjemahkan (contoh: !tr en halo)",
-      "• *!konversi 10 km m* — Konversi satuan/suhu",
-      "• *!base64 <teks>* / *!unbase64 <kode>* — Encode/decode Base64",
-      "• *!ipinfo [ip/domain]* — Info ISP/kota/negara IP",
-      "• *!fakta* / *!quote* — Fakta acak & quote inspiratif",
-      "",
-      "*👨‍💻 Pembuat: Husein761*",
-      "• Instagram: https://www.instagram.com/hsnn.2014/"
-    ].join("\n");
-    await sock.sendMessage(jid, { text: daftarMenu }, { quoted: msg });
+    await sock.sendMessage(jid, { text: teksMenuWA() }, { quoted: msg });
     return true;
   }
 
@@ -1176,4 +1198,4 @@ if (action === 'add' && st.welcome_msg) await sock.sendMessage(id, { text: st.we
 if (action === 'remove' && st.leave_msg) await sock.sendMessage(id, { text: st.leave_msg.replace(/{user}/g, tag).replace(/{group}/g, gn), mentions: [jidUser] }).catch(() => {});
 }
 }
-module.exports = { loadG, getG, updG, saveG, prosesGrup, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, botAdalahAdmin, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks };
+module.exports = { loadG, getG, updG, saveG, prosesGrup, prosesMenuPrivat, teksMenuWA, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, botAdalahAdmin, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks };

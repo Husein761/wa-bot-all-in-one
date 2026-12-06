@@ -9,12 +9,12 @@ const https = require('https');
 
 const { kirimPesanAman } = require('./opsi1_pesan');
 const { prosesStiker, cekFFmpeg } = require('./opsi2_stiker');
-const { loadG, getG, updG, prosesGrup, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, invalidasiMetadataGrup, botAdalahAdmin } = require('./opsi3_grup');
+const { loadG, getG, updG, prosesGrup, prosesMenuPrivat, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, invalidasiMetadataGrup, botAdalahAdmin } = require('./opsi3_grup');
 const { getSystemStatus, getPublicIP, getWikipedia, getCuaca, hitungMatematika, prosesJarvis, getWaktu, encodeBase64, decodeBase64, konversiSatuan, translateText, getFakta, getQuote, getIpInfo } = require('./opsi4_jarvis');
 const { kirimSpam, prosesSpam, hentikanSemuaSpam, adaSpamAktif } = require('./opsi5_spam');
 const { cekAdb, daftarPerangkat, ambilInfoPerangkat, screenshot, installApk, pushFile, pullFile, shellPerangkat, rebootPerangkat, uninstallPaket, namaPaketValid } = require('./opsi9_adb');
 const { prosesVideoLirik, buatVideoLirik, cekFFmpegVideo, cekWhisper, transkripOtomatis, uraiLrc, uraiSrt, bagiWaktuRata, durasiAudioFile, slugJudul } = require('./opsi10_video');
-const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi } = require('./util');
+const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin } = require('./util');
 
 // Redam log rutin libsignal ("Closing session" per sesi Signal) yang mengotori terminal.
 pasangFilterLogLibsignal();
@@ -144,7 +144,7 @@ function cetakHeader() {
   console.log(' [7] Refresh Status Koneksi');
   console.log(' [8] Opsi 8 : Tools Bonus (Waktu, Terjemahan, Konversi, Base64, dll)');
   console.log(' [9] Opsi 9 : ADB Console — perangkat sendiri via USB/WiFi debugging (lokal terminal)');
-  console.log(' [10] Opsi 10: Video Lirik Otomatis (OLED Code 9:16) — audio + LRC/teks -> MP4');
+  console.log(' [10] Opsi 10: Video Lirik Otomatis (OLED Code 9:16) — audio + LRC/teks -> MP4 (juga via WA: !vl)');
   console.log(' [0] Keluar');
   console.log('====================================================');
 }
@@ -520,6 +520,11 @@ async function menuOpsi9Adb() {
 async function menuOpsi10Video() {
   console.log('\n--- [OPSI 10: VIDEO LIRIK OTOMATIS (OLED CODE)] ---');
   console.log('Gaya tutorial reel: lirik menjadi baris kode TypeScript (coral/amber) di latar hitam OLED, vertikal 9:16, muncul sinkron waktu lirik.');
+  console.log('📱 Juga bisa lewat WA, tanpa file lokal — di chat pribadi bot ini atau di grup, ketik `.menu` untuk melihatnya:');
+  console.log(' • Kirim audio/video dengan caption: !vl Judul Lagu, lalu baris-baris lirik di baris berikutnya');
+  console.log(' • Balas pesan audio/video dengan caption yang sama');
+  console.log(' • Dua langkah: ketik !vl Judul dulu, lalu kirim lirik multi-baris / file .lrc/.srt (dibalas !vl) & audionya dalam 5 menit (!vl batal = batal)');
+  console.log(' (Alur terminal di bawah memakai file lokal di server — tidak perlu login WA.)');
   if (!(await cekFFmpegVideo())) {
     console.log('❌ ffmpeg dengan libx264/aac tidak ditemukan. Install: sudo apt install -y ffmpeg (Termux: pkg install ffmpeg)');
     return;
@@ -747,7 +752,7 @@ return;
 }
 const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
 if (gen !== generasiSoket) return;
-perluLoginBaru = !state.creds.registered;
+perluLoginBaru = !sesiSudahLogin(state.creds);
 if (perluLoginBaru && !metodeLogin) {
 console.log('\n====================================================');
 console.log('   🔐 TAUTKAN AKUN BARU: ' + akunAktif.toUpperCase());
@@ -797,6 +802,7 @@ connectTimeoutMs: 20000
 });
 sock.ev.on('creds.update', saveCreds);
 if (!perluLoginBaru) {
+if (!menuSudahJalan) console.log('\n✅ Sesi akun [' + akunAktif + '] sudah login (tersimpan) — langsung masuk, tidak perlu scan QR/pairing lagi.');
 loopMenu();
 }
 const soketIni = sock;
@@ -872,6 +878,7 @@ for (const m of messages) {
 if (!m.message || m.key.fromMe) continue;
 try {
 if (await prosesGrup(soketIni, m, console.log)) continue;
+if (await prosesMenuPrivat(soketIni, m)) continue;
 if (await prosesStiker(soketIni, m, console.log)) continue;
 if (await prosesVideoLirik(soketIni, m, console.log)) continue;
 if (await prosesJarvis(soketIni, m, console.log)) continue;

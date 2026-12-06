@@ -279,4 +279,4 @@ async function prosesStiker(sock, msg, log = console.log) {
   }
 }
 
-module.exports = { prosesStiker, cekFFmpeg, mediaDariPesan, bukaWrapper, teksPesan, perintahStiker, webpDariFoto, webpDanAudioDariVideo, cekDurasiAnimasi, durasiDariBuffer, DUR_MIN_ANIMASI, DUR_MAKS_ANIMASI };
+module.exports = { prosesStiker, cekFFmpeg, mediaDariPesan, bukaWrapper, teksPesan, perintahStiker, webpDariFoto, webpDanAudioDariVideo, cekDurasiAnimasi, durasiDariBuffer, angkaFileLength, DUR_MIN_ANIMASI, DUR_MAKS_ANIMASI };
