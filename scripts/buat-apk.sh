@@ -7,7 +7,7 @@
 #   2. Unduh binary Node.js ARM64 yang dipin versi+checksum (lanyi233/node-android-build),
 #      taruh sebagai jniLibs libwa_node.so.
 #   3. Stage berkas bot (JS + node_modules produksi) ke assets/bot APK.
-#   4. ./gradlew assembleDebug -> dist/wa-bot-terminal-arm64.apk (debug-signed,
+#   4. ./gradlew assembleDebug -> dist/wa-bot-terminal.apk (universal multi-ABI, debug-signed,
 #      langsung bisa diinstall via adb / file manager).
 #
 # Kebutuhan: JDK 17+, bash, curl, unzip, node+npm (untuk npm ci staging),
@@ -70,21 +70,33 @@ if [ ! -x "$APP_DIR/gradlew" ]; then
   fi
 fi
 
-echo "== [2/5] Binary Node.js ARM64 (dipin + checksum) =="
-NODE_TAR_PATH="$CACHE_DIR/$NODE_TAR"
-if [ ! -f "$NODE_TAR_PATH" ]; then
-  curl -fsSL -o "$NODE_TAR_PATH" "$NODE_URL"
-fi
-echo "$NODE_SHA256  $NODE_TAR_PATH" | sha256sum -c - >/dev/null
-echo "   checksum OK: $NODE_TAR"
-EXTRACT_DIR="$(mktemp -d)"
-tar -xJf "$NODE_TAR_PATH" -C "$EXTRACT_DIR"
-NODE_BIN="$(find "$EXTRACT_DIR" -type f -path "*/bin/node" | head -1)"
-LIB_DIR="$APP_DIR/app/src/main/jniLibs/arm64-v8a"
-mkdir -p "$LIB_DIR"
-cp "$NODE_BIN" "$LIB_DIR/libwa_node.so"
-chmod +x "$LIB_DIR/libwa_node.so"
-rm -rf "$EXTRACT_DIR"
+echo "== [2/5] Binary Node.js multi-ABI (dipin + checksum) =="
+# Satu APK universal untuk SEMUA perangkat: ARM64 (HP modern), ARM 32-bit
+# (HP lama), x86_64 (emulator/Chromebook) — cukup sekali ketuk install.
+NODE_SPECS=(
+  "arm64-v8a node-android-arm64-24 node-android-arm64-24.22.1.tar.xz 1b5940109ef3354593c163e765fdc96f10ec36151769d3128fd075e89bbc8f76"
+  "armeabi-v7a node-android-arm-24 node-android-arm-24.22.1.tar.xz d41722768d6f7c75ef9aea59f6ec9c97c745116710520c9de0ba9ae25a3381f4"
+  "x86_64 node-android-x64-24 node-android-x64-24.22.1.tar.xz bd8d583de8b63e0362d2c6c66779e448ed32c00362f513d150052574c8e67c93"
+)
+for SPEK in "${NODE_SPECS[@]}"; do
+  # shellcheck disable=SC2086
+  set -- $SPEK
+  ABI_NAMA="$1"; TAG_NAMA="$2"; TAR_NAMA="$3"; SHA_NAMA="$4"
+  TAR_PATH="$CACHE_DIR/$TAR_NAMA"
+  if [ ! -f "$TAR_PATH" ]; then
+    curl -fsSL -o "$TAR_PATH" "https://github.com/lanyi233/node-android-build/releases/download/$TAG_NAMA/$TAR_NAMA"
+  fi
+  echo "$SHA_NAMA  $TAR_PATH" | sha256sum -c - >/dev/null
+  echo "   checksum OK ($ABI_NAMA): $TAR_NAMA"
+  EXTRACT_DIR="$(mktemp -d)"
+  tar -xJf "$TAR_PATH" -C "$EXTRACT_DIR"
+  NODE_BIN="$(find "$EXTRACT_DIR" -type f -path "*/bin/node" | head -1)"
+  LIB_DIR="$APP_DIR/app/src/main/jniLibs/$ABI_NAMA"
+  mkdir -p "$LIB_DIR"
+  cp "$NODE_BIN" "$LIB_DIR/libwa_node.so"
+  chmod +x "$LIB_DIR/libwa_node.so"
+  rm -rf "$EXTRACT_DIR"
+done
 
 echo "== [3/5] Stage berkas bot ke assets APK =="
 STAGE_DIR="$(mktemp -d)"
@@ -115,20 +127,20 @@ fi
 
 echo "== [5/5] Selesai =="
 APK_SRC="$APP_DIR/app/build/outputs/apk/debug/app-debug.apk"
-cp "$APK_SRC" "$DIST_DIR/wa-bot-terminal-arm64.apk"
-ls -lh "$DIST_DIR/wa-bot-terminal-arm64.apk"
-echo "--- isi APK (node + bot):"
-unzip -l "$DIST_DIR/wa-bot-terminal-arm64.apk" | grep -E "libwa_node|assets/bot/(terminal|handler)\.js" || true
+cp "$APK_SRC" "$DIST_DIR/wa-bot-terminal.apk"
+ls -lh "$DIST_DIR/wa-bot-terminal.apk"
+echo "--- isi APK (node multi-ABI + bot):"
+unzip -l "$DIST_DIR/wa-bot-terminal.apk" | grep -E "libwa_node|assets/bot/(terminal|handler)\.js" || true
 cat <<'EOF'
 
-Install ke HP (pilih salah satu):
-  adb install -r dist/wa-bot-terminal-arm64.apk
-  # atau salin file .apk ke HP lalu buka dari file manager (izinkan "install unknown apps")
+Install ke HP — TANPA ADB, cukup ketuk file APK-nya (universal semua CPU,
+Android 7+): salin wa-bot-terminal.apk ke HP lalu buka dari file manager
+(izinkan "install dari sumber tak dikenal" sekali saja bila diminta Android).
+Via USB bila mau: adb install -r dist/wa-bot-terminal.apk
 
 Lalu: buka aplikasi "WA Bot Terminal" -> Mulai Bot -> setup login via kolom input di layar
 (1 = scan QR tampil di log / 2 = pairing). Bot berjalan di latar belakang dan
 menyala lagi setelah reboot bila terakhir ditekan Mulai.
-Catatan: APK arm64-v8a saja; ffmpeg/yt-dlp tidak dibundel (fitur stiker/video/
-downloader menampilkan pesan install di dalam bot), sesi tersimpan di folder
-internal aplikasi.
+Catatan: ffmpeg/yt-dlp tidak dibundel (fitur stiker/video/downloader menampilkan
+pesan install di dalam bot), sesi tersimpan di folder internal aplikasi.
 EOF

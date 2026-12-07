@@ -9,7 +9,7 @@ bukan server VPS.
 ```bash
 # Butuh: JDK 17+, Node.js+npm, curl/unzip, internet saat pertama kali
 bash scripts/buat-apk.sh
-adb install -r dist/wa-bot-terminal-arm64.apk   # atau salin .apk ke HP & install manual
+adb install -r dist/wa-bot-terminal.apk   # atau salin .apk ke HP & install manual
 ```
 
 > ⚠️ **Aturan wajib:** setiap tools bot di-update, APK ini **wajib ikut di-update**
@@ -20,7 +20,7 @@ adb install -r dist/wa-bot-terminal-arm64.apk   # atau salin .apk ke HP & instal
 Script otomatis: memasang Android SDK bila belum ada, mengunduh binary
 Node.js ARM64 yang **dipin versi + SHA-256** (`lanyi233/node-android-build`,
 Node 24.22.1), men-stage `node_modules` produksi ke APK, lalu
-`gradle assembleDebug`. Hasil: `dist/wa-bot-terminal-arm64.apk` (±57 MB,
+`gradle assembleDebug`. Hasil: `dist/wa-bot-terminal.apk` (±136 MB, universal multi-ABI,
 debug-signed — langsung bisa diinstall, bukan untuk Play Store).
 
 ## Arsitektur
@@ -49,7 +49,7 @@ saat APK diperbarui, `groups_config.json` & folder hasil **tidak** ditimpa.
 
 ## Batasan v1 (jujur)
 
-- **ARM64-v8a saja** (Android 8.0/API 26+). HP 32-bit/x86 tidak didukung build ini.
+- **Universal multi-ABI** (arm64-v8a + armeabi-v7a + x86_64, Android 7.0/API 24+) — satu file APK untuk semua perangkat, install cukup ketuk dari file manager tanpa ADB.
 - **ffmpeg & yt-dlp tidak dibundel**: fitur yang butuh ffmpeg (stiker dinamis,
   video lirik, meme/removebg/efek audio) dan downloader `!tt/!ig/!yt` akan
   membalas pesan "belum terinstall" di dalam bot — fitur teks (grup, games,

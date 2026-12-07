@@ -90,10 +90,10 @@ cp .env.example .env
 ## 📱 APK Android (background service)
 Versi Android asli ada di [`android-app/`](android-app/README.md): bot Node.js dibundel ke dalam APK (binary Node ARM64 dipin versi + checksum SHA-256) dan dijalankan **Foreground Service** — bot jalan di latar belakang (termasuk saat layar mati), tetap hidup setelah aplikasi ditutup, dan menyala lagi otomatis setelah HP reboot bila terakhir ditekan **Mulai Bot**.
 
-**Unduh APK jadi (tanpa build):** dari halaman **[Releases](https://github.com/Husein761/wa-bot-all-in-one/releases)** ambil `wa-bot-terminal-arm64.apk` di rilis terbaru — saat ini [`v1.9.0-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.9.0-android1) (±57 MB, ARM64-v8a, Android 8.0+, debug-signed). Install dari file manager (izinkan install dari sumber tak dikenal), atau via USB:
+**Unduh APK jadi (tanpa build):** dari halaman **[Releases](https://github.com/Husein761/wa-bot-all-in-one/releases)** ambil **`wa-bot-terminal.apk`** di rilis terbaru — saat ini [`v1.9.0-android2`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.9.0-android2) (±136 MB, **universal semua perangkat**: ARM64 + ARM 32-bit + x86_64, Android 7.0+, debug-signed). Cukup ketuk file APK dari file manager lalu install — **tanpa ADB** (izinkan install dari sumber tak dikenal sekali saja bila Android meminta), atau via USB:
 
 ```bash
-adb install -r wa-bot-terminal-arm64.apk
+adb install -r wa-bot-terminal.apk
 ```
 
 Buka aplikasi → **Mulai Bot** → setup login lewat kolom input di layar (kirim `1` untuk QR yang tampil di log, atau `2` lalu nomor bot untuk pairing). Setelah terhubung, tutup aplikasi — bot tetap berjalan (ada notifikasi “WA Bot Terminal berjalan”; Stop dari sana atau tombol Stop di aplikasi). **Update APK cukup install menimpa** — sesi WhatsApp & konfigurasi bot tidak hilang.
@@ -101,12 +101,12 @@ Buka aplikasi → **Mulai Bot** → setup login lewat kolom input di layar (kiri
 **Build sendiri** (butuh JDK 17+ & internet saat pertama kali):
 
 ```bash
-bash scripts/buat-apk.sh        # -> dist/wa-bot-terminal-arm64.apk
-adb install -r dist/wa-bot-terminal-arm64.apk
+bash scripts/buat-apk.sh        # -> dist/wa-bot-terminal.apk
+adb install -r dist/wa-bot-terminal.apk
 ```
 
 Batasan v1:
-- **ARM64-v8a saja** (Android 8.0/API 26+).
+- **Satu APK universal untuk semua perangkat** (ARM64-v8a, armeabi-v7a/32-bit, x86_64/emulator; Android 7.0/API 24+) — tidak ada lagi gagal install karena beda arsitektur CPU.
 - **ffmpeg, yt-dlp, whisper & ghostscript tidak dibundel** — fitur yang membutuhkannya (stiker animasi/video lirik/meme/removebg/efek audio, downloader, kartu profil gambar, `.transkrip`, `.komprespdf`) membalas pesan “belum terinstall” atau fallback teks di dalam bot; fitur teks & grup berjalan normal.
 - Di ROM tertentu (Xiaomi/Oppo/Vivo/dll) aplikasi harus **dikecualikan dari penghemat baterai** dan diizinkan autostart, kalau tidak ROM akan membunuh service di latar belakang.
 
