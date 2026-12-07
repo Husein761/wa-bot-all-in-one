@@ -1,8 +1,0 @@
-.gradle/
-build/
-local.properties
-app/build/
-app/src/main/assets/bot/*
-!app/src/main/assets/bot/.gitkeep
-app/src/main/jniLibs/**/*.so
-*.apk

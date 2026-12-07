@@ -95,12 +95,12 @@ cp .env.example .env
 
 Bot yang sama bisa berjalan **di dalam HP Android** lewat APK — bukan lewat Termux/server. Di dalam APK sudah terbundel runtime Node.js, lalu bot dijalankan oleh **Foreground Service**: bot tetap hidup di latar belakang (termasuk saat layar mati dan setelah aplikasi ditutup), ada notifikasi “WA Bot Terminal berjalan” selama bot aktif, dan bot menyala lagi **otomatis setelah HP reboot** bila terakhir ditekan **Mulai Bot**.
 
-> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.10.0-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.0-android1).
+> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.10.1-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.1-android1).
 
 ### Unduh & install (cara paling mudah, tanpa build)
 
 1. Buka halaman **[Releases](https://github.com/Husein761/wa-bot-all-in-one/releases)**.
-2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.10.0-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.0-android1) (±136 MB).
+2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.10.1-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.1-android1) (±136 MB).
 3. Ketuk file APK dari file manager → **Install**. Bila Android meminta izin “install dari sumber tak dikenal”, izinkan sekali untuk aplikasi file manager kamu (ini pengaturan standar Android untuk semua APK di luar Play Store).
 
 APK ini **universal — satu file untuk semua perangkat**:
