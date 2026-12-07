@@ -1,0 +1,5 @@
+// Proyek Android WA Bot Terminal — Java murni, tanpa dependensi eksternal.
+// Versi AGP dipin di sini; gradle wrapper (8.9.0) dibuat oleh scripts/buat-apk.sh.
+plugins {
+    id "com.android.application" version "8.7.3" apply false
+}

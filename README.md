@@ -95,7 +95,7 @@ bash scripts/buat-apk.sh        # -> dist/wa-bot-terminal-arm64.apk
 adb install -r dist/wa-bot-terminal-arm64.apk
 ```
 
-Buka aplikasi → **Mulai Bot** → setup login (QR/pairing) lewat kolom input di layar. Batasan v1: ARM64-v8a saja, ffmpeg/yt-dlp tidak dibundel (fitur yang butuh keduanya membalas pesan install di dalam bot), dan di ROM tertentu aplikasi harus dikecualikan dari penghemat baterai.
+Buka aplikasi → **Mulai Bot** → setup login (QR/pairing) lewat kolom input di layar. Batasan v1: ARM64-v8a saja, ffmpeg/yt-dlp tidak dibundel (fitur yang butuh keduanya membalas pesan install di dalam bot), dan di ROM tertentu aplikasi harus dikecualikan dari penghemat baterai. **APK selalu mengikuti versi tools** — setiap update bot wajib disertai build APK + rilis baru (terbaru: `v1.9.0-android1`).
 
 ## 🐳 Deployment 24/7 (PM2 / Docker)
 - **PM2:** `npm i -g pm2 && pm2 start ecosystem.config.js && pm2 save` — autorestart dengan backoff anti-loop crash; log via `pm2 logs wa-bot-terminal`.
