@@ -27,7 +27,7 @@ const { prosesRPG, catatXPChat, ambilProgres, simpanProgres, levelDariXP, xpMini
 const { prosesDokumen, uraiPerintahDokumen, pendingMerge } = require('../opsi18_dokumen');
 const { perluRestart, tandaiRestartDiminta, periksaKesehatan, _catatanSesi } = require('../opsi19_monitor');
 const { buatServerDashboard } = require('../dashboard');
-const { prosesOsint, jalankanScanOsint, formatHasilOsint, uraiPerintahOsint, validasiUsername, validasiEmail, _resetCacheDeteksi } = require('../opsi20_osint');
+const { prosesOsint, jalankanScanOsint, formatHasilOsint, uraiPerintahOsint, validasiUsername, validasiEmail, _resetCacheDeteksi, scanBawaanOsint, scanEmailBawaan, PLATFORM_OSINT_BUILTIN } = require('../opsi20_osint');
 const { prosesGames, prosesSebutanAFK, uraiDurasiRemind, ambilJadwalSalat, teksJadwalSalat, soalMath, acakKata, statusAFK, gameAktif, daftarRemind, ambilAFK, buatRemind } = require('../opsi14_games');
 const { uraiMeme, uraiEfekAudio, bangunFilterMeme, bungkusTeksMeme, uraiBrat, uraiQC, bangunFilterBrat, bangunFilterQC } = require('../opsi15_media_efek');
 const { prosesBroadcast, kirimBroadcast, kirimLogKeOwner, logPerubahanKeanggotaanBot, jadwalBroadcast, validasiJam, jadwalJatuh, digitPesertaBaris } = require('../opsi16_broadcast');
@@ -1776,12 +1776,16 @@ test('osint: format hasil memfilter Found/Registered & menghitung total', () => 
   assert.match(formatHasilOsint([], 'sepi'), /tidak ada yang ditemukan/);
 });
 
-test('osint: handler tanpa scanner membalas cara install; dengan scanner palsu membalas ringkasan', async () => {
+test('osint: handler tanpa scanner memakai mode bawaan; dengan scanner palsu membalas ringkasan', async () => {
   _resetCacheDeteksi();
   const sockTanpa = sockPalsu();
   const msg = { key: { remoteJid: '628123@s.whatsapp.net' }, message: { conversation: '.osint johndoe' } };
-  assert.equal(await prosesOsint(sockTanpa, msg, () => {}, { deteksi: { ada: false } }), true);
-  assert.match(sockTanpa.sent.at(-1).payload.text, /pip install user-scanner/);
+  const fetchSemua404 = async (url) => url.includes('api.github.com')
+    ? { status: 200, body: JSON.stringify({ login: 'johndoe', name: 'John Doe', followers: 7 }) }
+    : { status: 404, body: 'not found' };
+  assert.equal(await prosesOsint(sockTanpa, msg, () => {}, { deteksi: { ada: false }, fetchTeks: fetchSemua404 }), true);
+  assert.match(sockTanpa.sent.at(-1).payload.text, /GitHub/);
+  assert.match(sockTanpa.sent.at(-1).payload.text, /Mode bawaan JS/);
   _resetCacheDeteksi();
 
   const sock = sockPalsu();
@@ -1852,4 +1856,44 @@ test('osint: jalankanScanOsint menjalankan binary dengan argumen array & membaca
   } finally {
     fs.rmSync(dir2, { recursive: true, force: true });
   }
+});
+
+test('osint bawaan: klasifikasi Found/Not Found/Error per platform & daftar platform waras', async () => {
+  assert.ok(PLATFORM_OSINT_BUILTIN.length >= 40, 'bawaan mencakup 40+ platform: ' + PLATFORM_OSINT_BUILTIN.length);
+  for (const p of PLATFORM_OSINT_BUILTIN) {
+    assert.ok(p.url.includes('{u}') && p.nama && p.kategori, 'entri waras: ' + JSON.stringify(p.nama));
+  }
+  const platforms = [
+    { nama: 'GitHub', kategori: 'Dev', url: 'https://api.github.com/users/{u}', tipe: 'json', ada: (j) => Boolean(j && j.login) },
+    { nama: 'Steam', kategori: 'Gaming', url: 'https://steamcommunity.com/id/{u}', tolak: ['The specified profile could not be found'] },
+    { nama: 'YouTube', kategori: 'Social', url: 'https://youtube.com/@{u}' },
+    { nama: 'X', kategori: 'Social', url: 'https://x.com/{u}' }
+  ];
+  const fetchPalsu = async (url) => {
+    if (url.includes('api.github.com')) return { status: 200, body: JSON.stringify({ login: 'johndoe', followers: 3 }) };
+    if (url.includes('steamcommunity')) return { status: 200, body: 'error: The specified profile could not be found.' };
+    if (url.includes('youtube.com')) return { status: 404, body: 'not found' };
+    return { status: 403, body: 'blocked' };
+  };
+  const hasil = await scanBawaanOsint('johndoe', { fetchTeks: fetchPalsu, platforms });
+  const perNama = Object.fromEntries(hasil.map((h) => [h.site_name, h.status]));
+  assert.equal(perNama.GitHub, 'Found');
+  assert.equal(perNama.Steam, 'Not Found', 'penanda khas di body 200 = tidak ditemukan');
+  assert.equal(perNama.YouTube, 'Not Found');
+  assert.equal(perNama.X, 'Error', '403 pemblokiran = Error, bukan ditebak');
+
+  const emailAda = await scanEmailBawaan('ada@contoh.com', { fetchTeks: async () => ({ status: 200, body: '' }) });
+  assert.equal(emailAda[0].status, 'Found');
+  assert.equal(emailAda[0].site_name, 'Gravatar');
+  const emailTidak = await scanEmailBawaan('tidak@contoh.com', { fetchTeks: async () => ({ status: 404, body: '' }) });
+  assert.equal(emailTidak[0].status, 'Not Found');
+
+  // jalankanScanOsint tanpa deteksi -> mode bawaan otomatis.
+  const scan = await jalankanScanOsint('johndoe', 'username', {}, {
+    deteksi: { ada: false }, fetchTeks: fetchPalsu, platforms
+  });
+  // scanBawaanOsint memakai deps.platforms lewat jalankanScanOsint? Jalur
+  // bawaan meneruskan deps apa adanya, jadi platforms palsu harus dipakai:
+  assert.equal(scan.modeBawaan, true);
+  assert.equal(scan.hasil.length, 4);
 });

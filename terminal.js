@@ -776,10 +776,11 @@ async function menuOpsi13Osint() {
   console.log('\n--- [OPSI 13: OSINT SCANNER (USERNAME/EMAIL)] ---');
   const deteksi = await cekUserScanner({ lewatiCache: true });
   if (!deteksi.ada) {
-    console.log(TEKS_TANPA_SCANNER);
-    return;
-  }
+    console.log('ℹ️ user-scanner (Python) tidak terinstall — scan memakai mode bawaan JS (±45 platform utama, berfungsi juga di APK).');
+    console.log('   Untuk cakupan 2.500+ platform: pip install user-scanner (Python 3.10+), lalu ulangi.');
+  } else {
   console.log('✅ user-scanner terdeteksi via ' + deteksi.cara + ': ' + deteksi.perintah.join(' '));
+  }
   console.log('Sumber: kaifcodec/user-scanner (MIT) — scan data profil publik lintas 2.500+ platform.');
   console.log(' [1] Scan username');
   console.log(' [2] Scan email');
@@ -787,6 +788,7 @@ async function menuOpsi13Osint() {
   console.log(' [0] Kembali');
   const sub = (await tanya('Pilih sub-menu OSINT [0-3]: ')).trim();
   if (sub === '3') {
+    if (!deteksi.ada) { console.log('\n' + TEKS_TANPA_SCANNER); return; }
     const jenisList = (await tanya('Daftar modul [username|email] (username): ')).trim().toLowerCase() === 'email' ? '-le' : '-lu';
     console.log('⏳ Mengambil daftar modul ' + jenisList + '…');
     try {
@@ -814,7 +816,7 @@ async function menuOpsi13Osint() {
   try {
     const scan = await jalankanScanOsint(target, jenis, { category: kategori, deteksi });
     console.log('\n' + formatHasilOsint(scan.hasil, target, { maksBaris: 150 }));
-    console.log('\n✅ Scan selesai dalam ' + Math.round((Date.now() - t0) / 1000) + ' dtk. JSON lengkap: ' + scan.fileJson);
+    console.log('\n✅ Scan selesai dalam ' + Math.round((Date.now() - t0) / 1000) + ' dtk.' + (scan.modeBawaan ? ' (mode bawaan JS)' : ' JSON lengkap: ' + scan.fileJson));
   } catch (e) {
     console.log('❌ Scan gagal: ' + String(e.stderr || e.message || e).trim().split('\n').filter(Boolean).pop());
   }
