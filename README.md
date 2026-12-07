@@ -88,14 +88,29 @@ cp .env.example .env
 `.env` sudah masuk `.gitignore` dan tidak pernah ter-commit. Variabel penting: `WA_CLOUD_PHONE_ID` + `WA_CLOUD_TOKEN` (bila keduanya terisi bot langsung ONLINE via Cloud API tanpa menu login), `OWNER_NUMBER` (nomor owner bot — khusus dia yang bisa `.bcgc`/jadwal broadcast, dan menerima log bot masuk/keluar grup & sesi logout ke chat pribadi), `WA_RATE_LIMIT_MS` (jeda perintah berat per pengguna, default 4000 — perintah `!s`/`!a`/`!vl`/`!tt`/`!ig`/`!yt`/`.ai` yang valid saja yang dihitung; `0` = mati), `GEMINI_API_KEY`/`OPENAI_API_KEY` (+ `GEMINI_MODEL`/`OPENAI_MODEL`), `YTDLP_PATH`/`DOWNLOADER_MAKS_MB`, `WA_BACKUP_OTOMATIS=1` (backup zip otomatis sekali saat start), `MODERATOR_NUMBERS` (staff premium tanpa rate limit; broadcast tetap owner), dan `WA_DASHBOARD`/`WA_DASHBOARD_PORT`/`WA_DASHBOARD_HOST`/`WA_DASHBOARD_TOKEN` untuk web dashboard (menu terminal [12], default bind `127.0.0.1:3000`).
 
 ## 📱 APK Android (background service)
-Versi Android asli ada di [`android-app/`](android-app/README.md): bot Node.js dibundel ke dalam APK (binary Node ARM64 dipin + checksum) dan dijalankan Foreground Service — jalan di latar belakang, menyala lagi setelah reboot bila terakhir ditekan Mulai. Build & install:
+Versi Android asli ada di [`android-app/`](android-app/README.md): bot Node.js dibundel ke dalam APK (binary Node ARM64 dipin versi + checksum SHA-256) dan dijalankan **Foreground Service** — bot jalan di latar belakang (termasuk saat layar mati), tetap hidup setelah aplikasi ditutup, dan menyala lagi otomatis setelah HP reboot bila terakhir ditekan **Mulai Bot**.
+
+**Unduh APK jadi (tanpa build):** dari halaman **[Releases](https://github.com/Husein761/wa-bot-all-in-one/releases)** ambil `wa-bot-terminal-arm64.apk` di rilis terbaru — saat ini [`v1.9.0-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.9.0-android1) (±57 MB, ARM64-v8a, Android 8.0+, debug-signed). Install dari file manager (izinkan install dari sumber tak dikenal), atau via USB:
+
+```bash
+adb install -r wa-bot-terminal-arm64.apk
+```
+
+Buka aplikasi → **Mulai Bot** → setup login lewat kolom input di layar (kirim `1` untuk QR yang tampil di log, atau `2` lalu nomor bot untuk pairing). Setelah terhubung, tutup aplikasi — bot tetap berjalan (ada notifikasi “WA Bot Terminal berjalan”; Stop dari sana atau tombol Stop di aplikasi). **Update APK cukup install menimpa** — sesi WhatsApp & konfigurasi bot tidak hilang.
+
+**Build sendiri** (butuh JDK 17+ & internet saat pertama kali):
 
 ```bash
 bash scripts/buat-apk.sh        # -> dist/wa-bot-terminal-arm64.apk
 adb install -r dist/wa-bot-terminal-arm64.apk
 ```
 
-Buka aplikasi → **Mulai Bot** → setup login (QR/pairing) lewat kolom input di layar. Batasan v1: ARM64-v8a saja, ffmpeg/yt-dlp tidak dibundel (fitur yang butuh keduanya membalas pesan install di dalam bot), dan di ROM tertentu aplikasi harus dikecualikan dari penghemat baterai. **APK selalu mengikuti versi tools** — setiap update bot wajib disertai build APK + rilis baru (terbaru: `v1.9.0-android1`).
+Batasan v1:
+- **ARM64-v8a saja** (Android 8.0/API 26+).
+- **ffmpeg, yt-dlp, whisper & ghostscript tidak dibundel** — fitur yang membutuhkannya (stiker animasi/video lirik/meme/removebg/efek audio, downloader, kartu profil gambar, `.transkrip`, `.komprespdf`) membalas pesan “belum terinstall” atau fallback teks di dalam bot; fitur teks & grup berjalan normal.
+- Di ROM tertentu (Xiaomi/Oppo/Vivo/dll) aplikasi harus **dikecualikan dari penghemat baterai** dan diizinkan autostart, kalau tidak ROM akan membunuh service di latar belakang.
+
+> ⚠️ **Aturan wajib:** **APK selalu mengikuti versi tools.** Setiap update bot (tools) wajib disertai bump versi APK di `android-app/app/build.gradle`, build ulang, dan rilis GitHub baru — APK yang tertinggal berarti bot di HP menjalankan kode lama. Detail: [`android-app/README.md`](android-app/README.md).
 
 ## 🐳 Deployment 24/7 (PM2 / Docker)
 - **PM2:** `npm i -g pm2 && pm2 start ecosystem.config.js && pm2 save` — autorestart dengan backoff anti-loop crash; log via `pm2 logs wa-bot-terminal`.
