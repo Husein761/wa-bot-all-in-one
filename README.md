@@ -31,6 +31,9 @@ Ketik **`.menu`** di grup atau di chat pribadi ke nomor bot untuk daftar lengkap
 - **Video Lirik Otomatis (Opsi 10) — ala stiker:** `!vl Judul Lagu` (alias `!videolirik`, `.vidlirik`, `!lirikvideo`, `!lirik`) — kirim audio/video dengan caption perintah + lirik di baris berikutnya, **atau balas pesan audio/video** dengan perintah yang sama, **atau dua langkah**: ketik `!vl Judul` dulu lalu kirim lirik multi-baris / file **.lrc/.srt** yang dibalas `!vl` & audionya dalam 5 menit (`!vl batal` membatalkan) — bot membalas MP4 9:16 "OLED code lyric" (maks media 25 MB). Lirik polos dibagi rata mengikuti durasi audio; LRC/SRT bertimestamp tersinkron tepat. Tanpa lirik, bot mentranskrip vokal otomatis bila `whisper` terinstall di server. Juga terdaftar di menu `.menu` grup dan dikecualikan dari moderasi grup. Permintaan yang datang selagi render berjalan masuk **antrean** (bot memberitahu nomor posisinya) dan diproses bergiliran — tidak lagi ditolak
 - **Media Downloader (Opsi 12, butuh `yt-dlp` di server):** `!tt <link TikTok>`, `!ig <link Instagram Reels>`, `!yt <link YouTube>` (MP4 maks 720p), `!ytmp3 <link YouTube>` (MP3) — batas unduhan default 50 MB (`DOWNLOADER_MAKS_MB`). Tanpa yt-dlp bot membalas cara installnya; fitur lain tidak terpengaruh
 - **AI Chatbot (Opsi 13, opsional):** `.ai <pertanyaan>`, `.gemini <pertanyaan>`, `.gpt <pertanyaan>` — panggil Gemini/OpenAI lewat HTTP langsung (tanpa SDK). Tanpa API key di `.env` bot membalas cara mengaktifkannya dan tetap berjalan normal. `.ai` memilih Gemini dulu lalu OpenAI
+- **AI Vision, OCR, Suara & Auto-Reply (Opsi 13):** balas foto dengan `.ai` (model multimodal) / `.ocr` (ekstrak teks struk), `.transkrip` balas voice note → teks (whisper lokal), `.tts <teks>` teks → voice note, `.aiauto on/off` auto-reply AI per grup/chat (admin grup; default mati)
+- **Leveling & Ekonomi RPG Grup (Opsi 17):** chat aktif dapat XP (cooldown 60 dtk) & naik level/pangkat otomatis, `.profile`/`.rank` kartu gambar, `.daily`/`.work` cari koin, `.slot <taruhan>` judi virtual, `.transfer @user <jml>`, `.saldo`, `.topkoin` — progres tersimpan per grup di `groups_config.json`
+- **Dokumen & Stiker Teks (Opsi 15+18):** `.img2pdf`, `.mergepdf` (kumpulkan lalu `.mergepdf selesai`), `.komprespdf` (ghostscript), `.kompres` (video), `!brat <teks>` stiker teks minimalis, `.qc` balas pesan jadi stiker quoted-chat
 - **Mini-Games Grup (Opsi 14):** `.tebakkata`/`.susunkata`/`.math`/`.family100` — jawaban diketik sebagai pesan biasa, skor tersimpan per grup (`skor_game` di `groups_config.json`); `.hint`, `.stopgame`, `.leaderboard`/`.topskor`, `.skorku`
 - **AFK, Pengingat & Salat (Opsi 14):** `.afk [alasan]`/`.afk off` (bot membalas bila AFK di-mention), `.remind 30m <teks>` (satuan dtk/menit/jam/hari; `.remindlist`, `.cancelremind <id>`; timer in-memory), `.salat <kota>` (jadwal salat Kemenag via Aladhan)
 - **Efek Media (Opsi 15):** `!meme Teks Atas | Teks Bawah` (balas foto), `!removebg` (hapus latar solid → transparan), `!nightcore`/`!bass`/`!chipmunk` (balas audio/video)
@@ -82,7 +85,7 @@ Konfigurasi sensitif (token Cloud API, API key AI, nomor owner, batas rate-limit
 cp .env.example .env
 ```
 
-`.env` sudah masuk `.gitignore` dan tidak pernah ter-commit. Variabel penting: `WA_CLOUD_PHONE_ID` + `WA_CLOUD_TOKEN` (bila keduanya terisi bot langsung ONLINE via Cloud API tanpa menu login), `OWNER_NUMBER` (nomor owner bot — khusus dia yang bisa `.bcgc`/jadwal broadcast, dan menerima log bot masuk/keluar grup & sesi logout ke chat pribadi), `WA_RATE_LIMIT_MS` (jeda perintah berat per pengguna, default 4000 — perintah `!s`/`!a`/`!vl`/`!tt`/`!ig`/`!yt`/`.ai` yang valid saja yang dihitung; `0` = mati), `GEMINI_API_KEY`/`OPENAI_API_KEY` (+ `GEMINI_MODEL`/`OPENAI_MODEL`), `YTDLP_PATH`/`DOWNLOADER_MAKS_MB`, `WA_BACKUP_OTOMATIS=1` (backup zip otomatis sekali saat start).
+`.env` sudah masuk `.gitignore` dan tidak pernah ter-commit. Variabel penting: `WA_CLOUD_PHONE_ID` + `WA_CLOUD_TOKEN` (bila keduanya terisi bot langsung ONLINE via Cloud API tanpa menu login), `OWNER_NUMBER` (nomor owner bot — khusus dia yang bisa `.bcgc`/jadwal broadcast, dan menerima log bot masuk/keluar grup & sesi logout ke chat pribadi), `WA_RATE_LIMIT_MS` (jeda perintah berat per pengguna, default 4000 — perintah `!s`/`!a`/`!vl`/`!tt`/`!ig`/`!yt`/`.ai` yang valid saja yang dihitung; `0` = mati), `GEMINI_API_KEY`/`OPENAI_API_KEY` (+ `GEMINI_MODEL`/`OPENAI_MODEL`), `YTDLP_PATH`/`DOWNLOADER_MAKS_MB`, `WA_BACKUP_OTOMATIS=1` (backup zip otomatis sekali saat start), `MODERATOR_NUMBERS` (staff premium tanpa rate limit; broadcast tetap owner), dan `WA_DASHBOARD`/`WA_DASHBOARD_PORT`/`WA_DASHBOARD_HOST`/`WA_DASHBOARD_TOKEN` untuk web dashboard (menu terminal [12], default bind `127.0.0.1:3000`).
 
 ## 📱 APK Android (background service)
 Versi Android asli ada di [`android-app/`](android-app/README.md): bot Node.js dibundel ke dalam APK (binary Node ARM64 dipin + checksum) dan dijalankan Foreground Service — jalan di latar belakang, menyala lagi setelah reboot bila terakhir ditekan Mulai. Build & install:
@@ -136,6 +139,17 @@ Bot yang diaktifkan per-grup (`is_allowed`) akan: memoderasi pelanggaran yang ak
 npm run check   # validasi sintaks semua file JS
 npm test        # unit test (node --test) + npm run check
 ```
+
+## 📝 Changelog — v1.9.0
+- **AI Vision & OCR (`opsi13_ai.js`):** balas foto dengan `.ai` (Gemini/OpenAI multimodal, `inlineData`/`image_url`) atau `.ocr` untuk ekstrak teks foto/struk.
+- **Voice-to-Text & TTS:** `.transkrip` balas voice note → teks memakai whisper lokal (opsi 10); `.tts <teks>` (`.tts en: …` untuk bahasa lain) → voice note via Google Translate TTS, teks panjang dipotong & digabung ffmpeg.
+- **Auto-Reply AI per chat:** `.aiauto on/off` (admin grup / pemilik chat pribadi, tersimpan di `ai_auto` per grup) — bot membalas chat biasa tanpa awalan `.ai`, diam bila tidak ada API key, dan tidak menelan jawaban game yang sedang aktif.
+- **Leveling XP & Ekonomi RPG (`opsi17_rpg.js`, upgrade games):** XP otomatis dari chat grup (cooldown 60 dtk, notif naik level), pangkat Newbie→Legenda Grup, kartu profil gambar `.profile`/`.rank` (ffmpeg; fallback teks), mata uang koin persisten dengan `.daily` (20 jam), `.work` (1 jam), `.slot` (x5/x2/zonk), `.transfer`, `.saldo`, `.topkoin`.
+- **Konverter Dokumen (`opsi18_dokumen.js`):** `.img2pdf`, `.mergepdf` dua tahap (kirim PDF ber-caption berulang → `.mergepdf selesai`), `.komprespdf` via ghostscript bila terinstall, `.kompres` video 640p CRF 32.
+- **Stiker teks tren (`opsi15_media_efek.js`):** `!brat <teks>` dan `.qc` (balas pesan → stiker quoted-chat bergaya bubble WA).
+- **Web Dashboard (`dashboard.js`):** server HTTP bawaan Node di menu terminal **[12]** (atau `WA_DASHBOARD=1`): statistik live, QR login terakhir, daftar grup + toggle `is_allowed`/`ai_auto`, JSON API `/api/status` & `/api/groups`. Default bind `127.0.0.1:3000`; token opsional `WA_DASHBOARD_TOKEN` (wajib bila bind dibuka).
+- **Role bertingkat (`util.js`):** Owner (`OWNER_NUMBER`) > Moderator (`MODERATOR_NUMBERS`, staff: akses premium **tanpa rate limit** untuk perintah berat) > User. Broadcast tetap khusus owner.
+- **Health Monitor sesi (`opsi19_monitor.js`):** jaring pengaman auto-reconnect — bila sesi macet tak ONLINE >5 menit, bot restart sesi aktifnya saja (jeda anti-loop 2 menit); sesi tersimpan lain tidak disentuh. Catatan: bot tetap melayani satu akun aktif per proses (ganti akun menu [6]).
 
 ## 📝 Changelog — v1.8.0
 - **Baru: Mini-Games Grup (`opsi14_games.js`)** — `.tebakkata` (90 dtk, +15), `.susunkata` (+15), `.math` (60 dtk, +10), `.family100` (120 dtk, +5/jawaban unik) dengan `.hint`/`.stopgame`; jawaban diketik pesan biasa, satu game per grup. **Skor persisten** per grup di `groups_config.json` (`skor_game`) + `.leaderboard`/`.topskor`/`.skorku`.
@@ -222,6 +236,10 @@ opsi13_ai.js      AI Chatbot opsional .ai/.gpt/.gemini via HTTP Gemini/OpenAI (A
 opsi14_games.js   Mini-games grup + skor/leaderboard, AFK, remind, jadwal salat
 opsi15_media_efek.js Meme teks, removebg chroma, efek audio nightcore/bass/chipmunk (ffmpeg)
 opsi16_broadcast.js Broadcast owner ke semua grup + jadwal harian + log aktivitas ke owner
+opsi17_rpg.js     Leveling XP/pangkat + ekonomi koin RPG grup (.daily/.work/.slot/.transfer/.profile)
+opsi18_dokumen.js Konverter dokumen: img2pdf, gabung PDF, kompres PDF/video
+opsi19_monitor.js Health monitor reconnect sesi macet (jaring pengaman)
+dashboard.js      Web dashboard browser (HTTP bawaan Node, menu terminal 12: statistik/QR/grup)
 ecosystem.config.js Konfigurasi PM2 (24/7, restart backoff) | Dockerfile: image Docker (Node 20 + ffmpeg + yt-dlp)
 android-app/      Proyek Android (Java): MainActivity + Foreground Service + boot autostart | scripts/buat-apk.sh: build APK arm64
 .env.example      Contoh konfigurasi .env (salin menjadi .env)

@@ -9,6 +9,8 @@
 //   prosesBroadcast (owner: .bcgc/.jadwalbc)
 //   prosesSebutanAFK (notif mention AFK — TIDAK mengonsumsi pesan)
 //   prosesGames (games/AFK/remind/salat + jawaban game)
+//   prosesRPG (.daily/.work/.slot/.transfer/.profile) + XP chat otomatis
+//   prosesAutoAI (toggle .aiauto + auto-reply AI per chat)
 //   prosesJarvis -> prosesSpam
 // deps bisa meng-override tahap mana pun (dipakai test unit).
 const { prosesGrup: prosesGrupAsli, prosesMenuPrivat: prosesMenuPrivatAsli } = require('./opsi3_grup');
@@ -19,14 +21,17 @@ const { prosesAI: prosesAIAsli } = require('./opsi13_ai');
 const { prosesMediaEfek: prosesMediaEfekAsli } = require('./opsi15_media_efek');
 const { prosesBroadcast: prosesBroadcastAsli } = require('./opsi16_broadcast');
 const { prosesGames: prosesGamesAsli, prosesSebutanAFK: prosesSebutanAFKAsli } = require('./opsi14_games');
+const { prosesDokumen: prosesDokumenAsli } = require('./opsi18_dokumen');
+const { prosesRPG: prosesRPGAsli, catatXPChat } = require('./opsi17_rpg');
+const { prosesAutoAI: prosesAutoAIAsli } = require('./opsi13_ai');
 const { prosesJarvis: prosesJarvisAsli } = require('./opsi4_jarvis');
 const { prosesSpam: prosesSpamAsli } = require('./opsi5_spam');
 const { catatStatistik } = require('./util');
 
 const TAHAP_BAWAAN = [
   'prosesGrup', 'prosesMenuPrivat', 'prosesStiker', 'prosesVideoLirik',
-  'prosesDownloader', 'prosesAI', 'prosesMediaEfek', 'prosesBroadcast',
-  'prosesGames', 'prosesJarvis', 'prosesSpam'
+  'prosesDownloader', 'prosesAI', 'prosesDokumen', 'prosesMediaEfek', 'prosesBroadcast',
+  'prosesGames', 'prosesRPG', 'prosesAutoAI', 'prosesJarvis', 'prosesSpam'
 ];
 
 // Proses satu batch messages.upsert. deps.abaikan(msg) (opsional) dipakai
@@ -40,9 +45,12 @@ async function prosesBatchPesan(sock, messages, log = console.log, deps = {}) {
     prosesVideoLirik: deps.prosesVideoLirik || prosesVideoLirikAsli,
     prosesDownloader: deps.prosesDownloader || prosesDownloaderAsli,
     prosesAI: deps.prosesAI || prosesAIAsli,
+    prosesDokumen: deps.prosesDokumen || prosesDokumenAsli,
     prosesMediaEfek: deps.prosesMediaEfek || prosesMediaEfekAsli,
     prosesBroadcast: deps.prosesBroadcast || prosesBroadcastAsli,
     prosesGames: deps.prosesGames || prosesGamesAsli,
+    prosesRPG: deps.prosesRPG || prosesRPGAsli,
+    prosesAutoAI: deps.prosesAutoAI || prosesAutoAIAsli,
     prosesJarvis: deps.prosesJarvis || prosesJarvisAsli,
     prosesSpam: deps.prosesSpam || prosesSpamAsli
   };
@@ -52,6 +60,8 @@ async function prosesBatchPesan(sock, messages, log = console.log, deps = {}) {
     if (deps.abaikan && deps.abaikan(msg)) return;
     if (!msg.message || msg.key.fromMe) continue;
     catatStatistik('pesan');
+    // XP leveling grup: dicatat untuk semua pesan grup (tidak mengonsumsi).
+    try { (deps.catatXP || catatXPChat)(sock, msg, deps); } catch (_) {}
     try {
       if (await tahap.prosesGrup(sock, msg, log)) continue;
       if (await tahap.prosesMenuPrivat(sock, msg)) continue;
@@ -59,12 +69,15 @@ async function prosesBatchPesan(sock, messages, log = console.log, deps = {}) {
       if (await tahap.prosesVideoLirik(sock, msg, log)) continue;
       if (await tahap.prosesDownloader(sock, msg, log)) continue;
       if (await tahap.prosesAI(sock, msg, log)) continue;
+      if (await tahap.prosesDokumen(sock, msg, log)) continue;
       if (await tahap.prosesMediaEfek(sock, msg, log)) continue;
       if (await tahap.prosesBroadcast(sock, msg, log)) continue;
       // Notif AFK bersifat menyamping: balas bila ada mention AFK, lalu
       // lanjut ke games (tidak menelan pesan).
       await cekSebutanAFK(sock, msg, log).catch(() => {});
       if (await tahap.prosesGames(sock, msg, log)) continue;
+      if (await tahap.prosesRPG(sock, msg, log)) continue;
+      if (await tahap.prosesAutoAI(sock, msg, log)) continue;
       if (await tahap.prosesJarvis(sock, msg, log)) continue;
       if (await tahap.prosesSpam(sock, msg, log)) continue;
     } catch (e) {

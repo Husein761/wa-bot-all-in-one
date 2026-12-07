@@ -261,7 +261,7 @@ const DEFAULTS_GRUP = {
   kick_mention: false, kick_telp: false, kick_emoji: false,
   auto_approve: false,
   badwords: '', max_warns: 3, welcome_msg: '', leave_msg: '',
-  expired_date: '', skor_game: {}
+  expired_date: '', skor_game: {}, ai_auto: false, progres_pengguna: {}
 };
 
 function getG(jid, name = 'Grup') {
@@ -334,7 +334,7 @@ async function prosesGrupKedaluwarsa(sock, log = console.log) {
 const streamToBuf = streamKeBuffer;
 
 // Perintah bot yang dikecualikan dari moderasi & tidak perlu masuk cache anti-delete.
-const RE_PERINTAH_BOT = /^(!|\.)(s|a|sa|stiker|sticker|tt|tiktok|ig|instagram|ytmp3|ytmp4|yt|youtube|mp3|ai|gpt|gemini|tebakkata|susunkata|math|family100|hint|stopgame|leaderboard|topskor|skorku|afk|unafk|remind|remindlist|cancelremind|salat|jadwalsalat|jadwalsolat|meme|removebg|nobg|rembg|nightcore|bass|chipmunk|bcgc|jadwalbc|jadwalbclist|jadwalbchapus|setexpired|cehexpired|expired|perpanjang|ping|wiki|cuaca|hitung|kalkulator|qr|ip|ipinfo|sysinfo|jarvis|joke|menu|help|bantuan|videolirik|vidlirik|lirikvideo|vlyric|vl|lirik|rvo|readviewonce|penel|panel|spam|stopspam|waktu|time|jam|fakta|quote|kutipan|base64|unbase64|decode64|translate|tr|konversi|convert|add|kick|promote|demote|setmsgadmin|setinfoadmin|setaddadmin|setgcpic|setfotogrup|delgcpic|hapusfotogrup|gcpic|fotogrup|creategroup|buatgrup|joingroup|gabunggrup|listgroups|daftargrup|requests|requestlist|joinrequests|approverequest|rejectrequest)(?=\s|$)/i;
+const RE_PERINTAH_BOT = /^(!|\.)(s|a|sa|stiker|sticker|tt|tiktok|ig|instagram|ytmp3|ytmp4|yt|youtube|mp3|ai|gpt|gemini|tebakkata|susunkata|math|family100|hint|stopgame|leaderboard|topskor|skorku|afk|unafk|remind|remindlist|cancelremind|salat|jadwalsalat|jadwalsolat|meme|removebg|nobg|rembg|nightcore|bass|chipmunk|bcgc|jadwalbc|jadwalbclist|jadwalbchapus|ocr|transkrip|transcribe|stt|tts|aiauto|daily|work|slot|transfer|saldo|balance|cekkoin|topkoin|profile|rank|profil|img2pdf|mergepdf|komprespdf|kompres|brat|qc|quotedchat|setexpired|cehexpired|expired|perpanjang|ping|wiki|cuaca|hitung|kalkulator|qr|ip|ipinfo|sysinfo|jarvis|joke|menu|help|bantuan|videolirik|vidlirik|lirikvideo|vlyric|vl|lirik|rvo|readviewonce|penel|panel|spam|stopspam|waktu|time|jam|fakta|quote|kutipan|base64|unbase64|decode64|translate|tr|konversi|convert|add|kick|promote|demote|setmsgadmin|setinfoadmin|setaddadmin|setgcpic|setfotogrup|delgcpic|hapusfotogrup|gcpic|fotogrup|creategroup|buatgrup|joingroup|gabunggrup|listgroups|daftargrup|requests|requestlist|joinrequests|approverequest|rejectrequest)(?=\s|$)/i;
 
 function labelMediaPesan(mc) {
   if (mc.stickerMessage) return '[Stiker]';
@@ -459,6 +459,20 @@ function teksMenuWA() {
     "*🎫 MASA AKTIF GRUP (Admin Grup)*",
     "• *.setexpired YYYY-MM-DD* / *.setexpired off* — Atur masa sewa; *.cehexpired* — cek sisa masa aktif",
     "• Lewat masa aktif, bot memberitahu lalu keluar otomatis dari grup",
+    "",
+    "*🤖 AI LANJUTAN (butuh API key di .env kecuali TTS/transkrip)*",
+    "• *.ai* / *.ocr* (balas foto) — AI Vision tanya gambar / ekstrak teks foto & struk",
+    "• *.transkrip* (balas VN) — suara jadi teks (whisper); *.tts <teks>* — teks jadi voice note",
+    "• *.aiauto on/off* (admin grup) — auto-reply AI tanpa diawali .ai",
+    "",
+    "*🎮 LEVELING & EKONOMI RPG (Grup)*",
+    "• Chat aktif = dapat XP & naik level/pangkat otomatis; *.profile* — kartu profil levelmu",
+    "• *.daily* hadiah harian, *.work* kerja per jam, *.slot <taruhan>* judi virtual",
+    "• *.transfer @user <jumlah>* antar anggota, *.saldo*, *.topkoin*",
+    "",
+    "*📄 DOKUMEN & STIKER TEKS*",
+    "• *.img2pdf* (balas foto), *.mergepdf* (gabung PDF), *.komprespdf*, *.kompres* (video)",
+    "• *!brat <teks>* stiker teks minimalis, *.qc* balas pesan jadi stiker quoted-chat",
     "",
     "*🧠 J.A.R.V.I.S & UTILITAS*",
     "• *!sysinfo* / *!ip* — Cek status server & IP publik",

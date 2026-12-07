@@ -12,8 +12,8 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const { streamKeBuffer, idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik } = require('./util');
-const { cekFFmpeg, mediaDariPesan, teksPesan } = require('./opsi2_stiker');
+const { streamKeBuffer, idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, punyaAksesPremium } = require('./util');
+const { cekFFmpeg, mediaDariPesan, teksPesan, bukaWrapper } = require('./opsi2_stiker');
 const { sumberMediaDariPesan, escapeDrawtext } = require('./opsi10_video');
 
 const run = (file, args, timeout = 60000) => new Promise((res, rej) =>
@@ -103,6 +103,52 @@ function uraiEfekAudio(teks) {
   return m ? { perintah: m[1].toLowerCase(), ...EFEK_AUDIO[m[1].toLowerCase()] } : null;
 }
 
+// ---------- Brat & QC (stiker teks) ----------
+function uraiBrat(teks) {
+  const m = /^[!.]brat(?=\s|$)/i.exec(String(teks || '').trim());
+  return m ? { teks: String(teks || '').trim().slice(m[0].length).trim() } : null;
+}
+function uraiQC(teks) {
+  const m = /^[!.](qc|quotedchat)(?=\s|$)/i.exec(String(teks || '').trim());
+  return m ? { teks: String(teks || '').trim().slice(m[0].length).trim() } : null;
+}
+function awalanFontDraw(font) {
+  return font ? `fontfile=${String(font).replace(/\\/g, '\\\\').replace(/:/g, '\\:')}:` : '';
+}
+// Rentang baris teks berborder (dipakai brat & QC): gambar 8 arah hitam lalu inti.
+function barisTeksBerborder(parts, teks, x, y, warna, fontsize, font, rataTengah = false) {
+  const aw = awalanFontDraw(font);
+  const buat = (dx, dy, w) => `drawtext=${aw}text='${escapeDrawtext(teks)}':expansion=none:fontcolor=${w}:fontsize=${fontsize}:x=${rataTengah ? `(w-text_w)/2${dx > 0 ? '+' + dx : dx}` : x + dx}:y=${y + dy}`;
+  for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, -2], [2, 2], [-2, 2], [2, -2]]) parts.push(buat(dx, dy, 'black'));
+  parts.push(buat(0, 0, warna));
+}
+function bangunFilterBrat(teks, font) {
+  const bersih = String(teks || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const fontsize = bersih.length <= 12 ? 76 : bersih.length <= 30 ? 58 : 46;
+  const perBaris = Math.max(6, Math.floor(512 / (fontsize * 0.62)));
+  const baris = bungkusTeksMeme(bersih, perBaris).slice(0, 6);
+  const tinggiBaris = Math.round(fontsize * 1.25);
+  const mulaiY = Math.max(8, Math.round((512 - baris.length * tinggiBaris) / 2));
+  const parts = [];
+  baris.forEach((b, i) => barisTeksBerborder(parts, b, 0, mulaiY + i * tinggiBaris, 'white', fontsize, font, true));
+  return parts.join(',');
+}
+function bangunFilterQC({ nama, pesan, waktu, font }) {
+  const parts = [
+    'drawbox=x=36:y=120:w=440:h=240:color=0x005C4B:t=fill',
+    'drawbox=x=36:y=36:w=72:h=72:color=0x3B4A54:t=fill'
+  ];
+  const inisial = String(nama || '?').trim().charAt(0).toUpperCase() || '?';
+  barisTeksBerborder(parts, inisial, 36, 52, 'white', 36, font, false);
+  barisTeksBerborder(parts, String(nama || 'Pengguna').slice(0, 30), 124, 44, '0x25D366', 26, font, false);
+  const baris = bungkusTeksMeme(String(pesan || ''), 24).slice(0, 5);
+  baris.forEach((b, i) => barisTeksBerborder(parts, b, 56, 148 + i * 34, 'white', 26, font, false));
+  if (waktu) barisTeksBerborder(parts, String(waktu), 380, 320, '0xAEBAC1', 20, font, false);
+  return parts.join(',');
+}
+function teksDariObjekPesan(p) {
+  return (p?.conversation || p?.extendedTextMessage?.text || p?.imageMessage?.caption || p?.videoMessage?.caption || p?.audioMessage?.caption || p?.documentMessage?.caption || '').trim();
+}
 function ekstensiDariMime(mime, bawaan) {
   const peta = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'video/mp4': '.mp4', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'audio/mp4': '.m4a', 'audio/wav': '.wav' };
   return peta[String(mime || '').toLowerCase().split(';')[0]] || bawaan;
@@ -115,11 +161,13 @@ async function prosesMediaEfek(sock, msg, log = console.log, deps = {}) {
   const meme = uraiMeme(teks);
   const removebg = /^[!.](removebg|nobg|rembg)(?=\s|$)/i.test(teks);
   const efek = uraiEfekAudio(teks);
-  if (!meme && !removebg && !efek) return false;
+  const brat = uraiBrat(teks);
+  const qc = uraiQC(teks);
+  if (!meme && !removebg && !efek && !brat && !qc) return false;
   const balas = (t) => sock.sendMessage(jid, { text: t }, { quoted: msg }).catch(() => {});
   const unduh = deps.unduhMedia || downloadContentFromMessage;
 
-  if (!deps.tanpaRateLimit) {
+  if (!deps.tanpaRateLimit && !punyaAksesPremium(msg)) {
     const giliran = cobaAmbilGiliran(kunciPenggunaDariPesan(msg) + ':mediaefek', deps.rateLimitMs);
     if (!giliran.boleh) { await balas(pesanCooldown(giliran.sisaMs)); return true; }
   }
@@ -131,6 +179,30 @@ async function prosesMediaEfek(sock, msg, log = console.log, deps = {}) {
   const id = idUnik();
   const berkas = [];
   try {
+    if (brat || qc) {
+      const font = deps.font !== undefined ? deps.font : cariFont();
+      const fileOut = path.join(dirTemp(), id + (brat ? '_brat' : '_qc') + '.webp');
+      berkas.push(fileOut);
+      let filter;
+      if (brat) {
+        if (!brat.teks) { await balas('🅱️ Format: *!brat <teks>* — contoh: !brat kamu nanya'); return true; }
+        filter = bangunFilterBrat(brat.teks, font);
+      } else {
+        const direct = bukaWrapper(mc);
+        const quoted = direct.extendedTextMessage?.contextInfo?.quotedMessage;
+        const pesanQc = qc.teks || teksDariObjekPesan(quoted ? bukaWrapper(quoted) : null);
+        if (!pesanQc) { await balas('💬 *QC butuh pesan.* Balas pesan seseorang dengan *.qc*, atau ketik teksnya: *.qc halo semuanya*'); return true; }
+        const namaQc = String(msg.pushName || (msg.key.participant || '').split('@')[0] || 'Pengguna').slice(0, 30);
+        const waktuQc = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+        filter = bangunFilterQC({ nama: namaQc, pesan: pesanQc, waktu: waktuQc, font });
+      }
+      await run('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'color=c=black@0.0:s=512x512:r=1:d=1', '-vf', filter + ',format=rgba', '-frames:v', '1', fileOut], 60000);
+      if (!fs.existsSync(fileOut) || !fs.statSync(fileOut).size) throw new Error('ffmpeg stiker teks tanpa hasil');
+      await sock.sendMessage(jid, { sticker: fs.readFileSync(fileOut) }, { quoted: msg });
+      catatStatistik('mediaEfek');
+      log('[OPSI 15] Stiker ' + (brat ? 'brat' : 'QC') + ' terkirim ke ' + jid);
+      return true;
+    }
     if (meme || removebg) {
       const media = mediaDariPesan(mc);
       if (!media || media.jenis !== 'image') {
@@ -221,4 +293,4 @@ async function prosesMediaEfek(sock, msg, log = console.log, deps = {}) {
   }
 }
 
-module.exports = { prosesMediaEfek, uraiMeme, uraiEfekAudio, bangunFilterMeme, bungkusTeksMeme, EFEK_AUDIO, cariFont };
+module.exports = { prosesMediaEfek, uraiMeme, uraiEfekAudio, bangunFilterMeme, bungkusTeksMeme, EFEK_AUDIO, cariFont, uraiBrat, uraiQC, bangunFilterBrat, bangunFilterQC };

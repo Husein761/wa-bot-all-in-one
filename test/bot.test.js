@@ -10,7 +10,7 @@ process.env.WA_GROUPS_CONFIG = path.join(os.tmpdir(), 'wa-bot-test-groups-' + pr
 process.env.WA_RATE_LIMIT_MS = '0';
 try { fs.unlinkSync(process.env.WA_GROUPS_CONFIG); } catch (_) {}
 
-const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, pengirimAdalahOwner, jidOwner } = require('../util');
+const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, pengirimAdalahOwner, jidOwner, peranPengguna, punyaAksesPremium } = require('../util');
 const { uraiEnv, muatEnv } = require('../env');
 const { kirimPesanAman } = require('../opsi1_pesan');
 const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
@@ -22,9 +22,13 @@ const { uraiDaftarPerangkat, serialValid, namaPaketValid, cekAdb } = require('..
 const { uraiLrc, uraiSrt, uraiLirik, bagiWaktuRata, normalisasiBarisWaktu, kodekanBaris, escapeDrawtext, slugJudul, namaKode, bangunFilter, buatVideoLirik, prosesVideoLirik, perintahVideoLirik, audioDariPesan, sumberMediaDariPesan, pendingVideoLirik, durasiAudioFile, cekWhisper, infoAntreanRender, posisiAntreanBerikutnya } = require('../opsi10_video');
 const { crc32, buatBufferZip, buatBackup } = require('../opsi11_backup');
 const { uraiPerintahDownloader, urlDownloaderValid, prosesDownloader } = require('../opsi12_downloader');
-const { uraiPerintahAI, jawabAI, panggilGemini, panggilOpenAI, modelAman, prosesAI } = require('../opsi13_ai');
+const { uraiPerintahAI, jawabAI, jawabAIGambar, panggilGemini, panggilOpenAI, panggilGeminiGambar, uraiOcr, uraiTts, potongTts, prosesAI, prosesAutoAI, modelAman } = require('../opsi13_ai');
+const { prosesRPG, catatXPChat, ambilProgres, simpanProgres, levelDariXP, xpMinimumLevel, pangkatDariLevel, putarSlot, xpTerakhirDiberi } = require('../opsi17_rpg');
+const { prosesDokumen, uraiPerintahDokumen, pendingMerge } = require('../opsi18_dokumen');
+const { perluRestart, tandaiRestartDiminta, periksaKesehatan, _catatanSesi } = require('../opsi19_monitor');
+const { buatServerDashboard } = require('../dashboard');
 const { prosesGames, prosesSebutanAFK, uraiDurasiRemind, ambilJadwalSalat, teksJadwalSalat, soalMath, acakKata, statusAFK, gameAktif, daftarRemind, ambilAFK, buatRemind } = require('../opsi14_games');
-const { uraiMeme, uraiEfekAudio, bangunFilterMeme, bungkusTeksMeme } = require('../opsi15_media_efek');
+const { uraiMeme, uraiEfekAudio, bangunFilterMeme, bungkusTeksMeme, uraiBrat, uraiQC, bangunFilterBrat, bangunFilterQC } = require('../opsi15_media_efek');
 const { prosesBroadcast, kirimBroadcast, kirimLogKeOwner, logPerubahanKeanggotaanBot, jadwalBroadcast, validasiJam, jadwalJatuh, digitPesertaBaris } = require('../opsi16_broadcast');
 const { prosesBatchPesan } = require('../handler');
 const { Readable } = require('node:stream');
@@ -1145,7 +1149,7 @@ const tglLokal = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStar
 test('statistik util: catat/ambil/reset + owner dari OWNER_NUMBER', () => {
   resetStatistik();
   catatStatistik('pesan'); catatStatistik('pesan'); catatStatistik('stiker'); catatStatistik('bukan-jenis');
-  assert.deepEqual(ambilStatistik(), { pesan: 2, stiker: 1, videoLirik: 0, downloader: 0, ai: 0, games: 0, mediaEfek: 0, broadcast: 0, error: 0 });
+  assert.deepEqual(ambilStatistik(), { pesan: 2, stiker: 1, videoLirik: 0, downloader: 0, ai: 0, games: 0, mediaEfek: 0, broadcast: 0, dokumen: 0, rpg: 0, error: 0 });
   resetStatistik();
   assert.equal(ambilStatistik().pesan, 0);
 
@@ -1443,4 +1447,299 @@ test('expired: pesan di grup habis masa aktif -> bot pamit lalu keluar', async (
   assert.equal(await prosesGrup(sock, msg, () => {}), true);
   assert.equal(keluarKe, grupBaru);
   assert.ok(sock.sent.some((s) => /Masa aktif bot di grup ini berakhir/.test(s.payload.text || '')));
+});
+
+// --- v1.9: AI vision/ocr/transkrip/tts/auto, RPG XP+ekonomi, dokumen, brat/qc, dashboard, monitor, role ---
+test('role: owner > moderator > user; premium hanya owner/moderator', () => {
+  const simpanOwner = process.env.OWNER_NUMBER;
+  const simpanMod = process.env.MODERATOR_NUMBERS;
+  try {
+    process.env.OWNER_NUMBER = '628100000001';
+    process.env.MODERATOR_NUMBERS = '0812-0000-002, 628130000003';
+    const msg = (n) => ({ key: { remoteJid: '120@g.us', participant: n + '@s.whatsapp.net' } });
+    assert.equal(peranPengguna(msg('628100000001')), 'owner');
+    assert.equal(peranPengguna(msg('628120000002')), 'moderator');
+    assert.equal(peranPengguna(msg('628130000003')), 'moderator');
+    assert.equal(peranPengguna(msg('628199999999')), 'user');
+    assert.equal(punyaAksesPremium(msg('628100000001')), true);
+    assert.equal(punyaAksesPremium(msg('628120000002')), true);
+    assert.equal(punyaAksesPremium(msg('628199999999')), false);
+  } finally {
+    if (simpanOwner === undefined) delete process.env.OWNER_NUMBER; else process.env.OWNER_NUMBER = simpanOwner;
+    if (simpanMod === undefined) delete process.env.MODERATOR_NUMBERS; else process.env.MODERATOR_NUMBERS = simpanMod;
+  }
+});
+
+test('rpg xp: kurva level kuadratik konsisten & pangkat bertingkat', () => {
+  assert.equal(levelDariXP(0), 1);
+  assert.equal(levelDariXP(49), 1);
+  assert.equal(levelDariXP(50), 2);
+  assert.equal(levelDariXP(200), 3);
+  for (let l = 1; l <= 15; l++) assert.equal(levelDariXP(xpMinimumLevel(l)), l);
+  assert.equal(pangkatDariLevel(1), 'Newbie');
+  assert.equal(pangkatDariLevel(5), 'Aktif');
+  assert.equal(pangkatDariLevel(99), 'Legenda Grup');
+});
+
+test('rpg xp chat: +2/pesan dengan cooldown 60 dtk & notif naik level', async () => {
+  xpTerakhirDiberi.clear();
+  const grup = '888101@g.us';
+  const sender = '628111@s.whatsapp.net';
+  const sock = sockPalsu();
+  simpanProgres(grup, sender, { xp: 49, koin: 10 });
+  const m1 = msgGrupUji(grup, sender, 'halo');
+  const hasil1 = catatXPChat(sock, m1, { now: 1000000 });
+  assert.equal(hasil1.xp, 51);
+  assert.equal(hasil1.naikLevel, true);
+  assert.ok(sock.sent.some((s) => /naik level ke \*2\*/.test(s.payload.text || '')));
+  assert.equal(catatXPChat(sock, m1, { now: 1001000 }), null, 'masih cooldown 60 dtk');
+  const hasil3 = catatXPChat(sock, m1, { now: 1065000 });
+  assert.equal(hasil3.xp, 53);
+  assert.equal(ambilProgres(grup, sender).xp, 53);
+});
+
+test('rpg ekonomi: daily/work cooldown, slot menang-kalah, transfer antar anggota', async () => {
+  const grup = '888102@g.us';
+  const a = '628111@s.whatsapp.net';
+  const b = '628222@s.whatsapp.net';
+  const sock = sockPalsu();
+  const T = 1700000000000;
+  assert.equal(await prosesRPG(sock, msgGrupUji(grup, a, '.daily'), () => {}, { now: T, rng: () => 0 }), true);
+  assert.equal(ambilProgres(grup, a).koin, 500);
+  assert.equal(await prosesRPG(sock, msgGrupUji(grup, a, '.daily'), () => {}, { now: T + 1000, rng: () => 0 }), true);
+  assert.equal(ambilProgres(grup, a).koin, 500, 'daily kedua dalam jeda ditolak');
+  assert.equal(await prosesRPG(sock, msgGrupUji(grup, a, '.work'), () => {}, { now: T + 2000, rng: () => 0 }), true);
+  assert.equal(ambilProgres(grup, a).koin, 600);
+
+  // Slot: semua simbol sama (rng 0) -> x5; campuran tetap -> x2; beda semua -> zonk.
+  assert.equal(putarSlot(() => 0).pengali, 5);
+  const seq = [0, 0.2, 0.99]; let i = 0;
+  assert.equal(putarSlot(() => seq[i++ % 3]).pengali, 0);
+  assert.equal(await prosesRPG(sock, msgGrupUji(grup, a, '.slot 100'), () => {}, { now: T + 3000, rng: () => 0 }), true);
+  assert.match(sock.sent.at(-1).payload.text, /Menang/);
+  assert.equal(ambilProgres(grup, a).koin, 600 - 100 + 500);
+
+  assert.equal(await prosesRPG(sock, msgGrupUji(grup, a, '.transfer @628222 300'), () => {}, { now: T + 4000 }), true);
+  // msgGrupUji tanpa mentionedJid di atas memakai argumen ke-4 kosong -> kirim ulang dengan mention:
+  assert.equal(await prosesRPG(sock, msgGrupUji(grup, a, '.transfer @628222 300', [b]), () => {}, { now: T + 4000 }), true);
+  assert.equal(ambilProgres(grup, a).koin, 700);
+  assert.equal(ambilProgres(grup, b).koin, 300);
+
+  assert.equal(await prosesRPG(sock, msgGrupUji(grup, a, '.saldo'), () => {}, {}), true);
+  assert.match(sock.sent.at(-1).payload.text, /700 koin/);
+  assert.equal(await prosesRPG(sockPalsu(), { key: { remoteJid: '628999@s.whatsapp.net' }, message: { conversation: '.daily' } }, () => {}, {}), true);
+});
+
+test('ai vision: panggilGeminiGambar menyertakan inlineData; routing jawabAIGambar', async () => {
+  const tangkap = {};
+  const fetchPalsu = async (url, body, headers) => {
+    tangkap.body = body;
+    return { candidates: [{ content: { parts: [{ text: 'Itu kucing.' }] } }] };
+  };
+  const teks = await panggilGeminiGambar('apa ini?', { buffer: Buffer.from('abc'), mimeType: 'image/png' }, { apiKey: 'k', fetchJsonPost: fetchPalsu });
+  assert.equal(teks, 'Itu kucing.');
+  const bagian = tangkap.body.contents[0].parts;
+  assert.equal(bagian[0].text, 'apa ini?');
+  assert.equal(bagian[1].inlineData.mimeType, 'image/png');
+  assert.equal(Buffer.from(bagian[1].inlineData.data, 'base64').toString(), 'abc');
+
+  const dipanggil = [];
+  const hasil = await jawabAIGambar('p', 'ai', { buffer: Buffer.from('x'), mimeType: 'image/jpeg' }, {
+    konfigurasi: { gemini: true, openai: true },
+    panggilGeminiGambar: async () => { dipanggil.push('gemini'); return 'G'; },
+    panggilOpenAIGambar: async () => { dipanggil.push('openai'); return 'O'; }
+  });
+  assert.deepEqual(dipanggil, ['gemini']);
+  assert.equal(hasil.penyediaDipakai, 'Gemini');
+});
+
+test('ai vision handler: balas foto dengan .ai dan .ocr (deps palsu)', async () => {
+  const unduhMedia = async () => Readable.from([Buffer.from('gambar-palsu')]);
+  const sock = sockPalsu();
+  const msgFoto = {
+    key: { remoteJid: '628123@s.whatsapp.net' },
+    message: { imageMessage: { caption: '.ai jelaskan gambar ini', mimetype: 'image/jpeg', fileLength: 12 } }
+  };
+  const deps = {
+    unduhMedia, konfigurasi: { gemini: true, openai: false },
+    panggilGeminiGambar: async (prompt, gambar) => {
+      assert.match(prompt, /jelaskan gambar/);
+      assert.equal(gambar.mimeType, 'image/jpeg');
+      return 'Gambar kucing oren.';
+    }
+  };
+  assert.equal(await prosesAI(sock, msgFoto, () => {}, deps), true);
+  assert.match(sock.sent.at(-1).payload.text, /Vision/);
+  assert.match(sock.sent.at(-1).payload.text, /kucing oren/);
+
+  const sockOcr = sockPalsu();
+  const msgOcr = {
+    key: { remoteJid: '628124@s.whatsapp.net' },
+    message: { imageMessage: { caption: '.ocr', mimetype: 'image/jpeg', fileLength: 12 } }
+  };
+  const depsOcr = { ...deps, panggilGeminiGambar: async (prompt) => { assert.match(prompt, /Ekstrak semua teks/); return 'TOTAL 50.000'; } };
+  assert.equal(await prosesAI(sockOcr, msgOcr, () => {}, depsOcr), true);
+  assert.match(sockOcr.sent.at(-1).payload.text, /TOTAL 50\.000/);
+
+  const sockTanpaFoto = sockPalsu();
+  assert.equal(await prosesAI(sockTanpaFoto, { key: { remoteJid: '628125@s.whatsapp.net' }, message: { conversation: '.ocr' } }, () => {}, deps), true);
+  assert.match(sockTanpaFoto.sent.at(-1).payload.text, /OCR butuh foto/);
+  assert.ok(uraiOcr('.ocr'));
+  assert.equal(uraiOcr('.ocrx'), null);
+});
+
+test('transkrip & tts: handler dengan deps palsu', async () => {
+  const sock = sockPalsu();
+  const msgVn = {
+    key: { remoteJid: '628123@s.whatsapp.net' },
+    message: { audioMessage: { mimetype: 'audio/ogg', seconds: 3, fileLength: 10, caption: '.transkrip' } }
+  };
+  const deps = {
+    unduhMedia: async () => Readable.from([Buffer.from('suara')]),
+    transkripDanWhisper: async () => '1\n00:00:01,000 --> 00:00:02,000\nhalo dunia\n\n2\n00:00:02,000 --> 00:00:03,000\nbaris kedua'
+  };
+  assert.equal(await prosesAI(sock, msgVn, () => {}, deps), true);
+  assert.match(sock.sent.at(-1).payload.text, /Transkrip/);
+  assert.match(sock.sent.at(-1).payload.text, /halo dunia/);
+
+  assert.deepEqual(uraiTts('.tts en: hello there'), { perintah: 'tts', bahasa: 'en', teks: 'hello there' });
+  assert.ok(potongTts('kata '.repeat(100)).every((b) => b.length <= 180));
+  const sockTts = sockPalsu();
+  const msgTts = { key: { remoteJid: '628124@s.whatsapp.net' }, message: { conversation: '.tts halo dunia' } };
+  assert.equal(await prosesAI(sockTts, msgTts, () => {}, { unduhTts: async () => Buffer.from('mp3-palsu') }), true);
+  const kirimAudio = sockTts.sent.find((s) => s.payload.audio);
+  assert.ok(kirimAudio, 'voice note TTS terkirim');
+  assert.equal(kirimAudio.payload.audio.toString(), 'mp3-palsu');
+});
+
+test('aiauto: toggle per chat (admin di grup) & auto-reply tanpa perintah', async () => {
+  const pribadi = '628920@s.whatsapp.net';
+  const sock = sockPalsu();
+  const depsAuto = { konfigurasi: { gemini: true, openai: false }, panggilGemini: async () => 'Halo juga!' };
+  assert.equal(await prosesAutoAI(sock, { key: { remoteJid: pribadi }, message: { conversation: '.aiauto on' } }, () => {}, depsAuto), true);
+  assert.equal(getG(pribadi).ai_auto, true);
+  assert.equal(await prosesAutoAI(sock, { key: { remoteJid: pribadi }, message: { conversation: 'halo bot apa kabar' } }, () => {}, depsAuto), true);
+  assert.match(sock.sent.at(-1).payload.text, /AI:\* Halo juga!/);
+
+  const sockDiam = sockPalsu();
+  assert.equal(await prosesAutoAI(sockDiam, { key: { remoteJid: pribadi }, message: { conversation: 'pesan lain' } }, () => {}, { konfigurasi: { gemini: false, openai: false }, tanpaRateLimit: true }), false);
+  assert.equal(sockDiam.sent.length, 0, 'tanpa API key auto-reply diam saja');
+
+  const grup = '888103@g.us';
+  const sockGrup = sockPalsu();
+  const msgGrup = (teks) => ({ key: { remoteJid: grup, participant: '628111@s.whatsapp.net' }, message: { conversation: teks } });
+  assert.equal(await prosesAutoAI(sockGrup, msgGrup('.aiauto on'), () => {}, { cekAdmin: async () => false }), true);
+  assert.match(sockGrup.sent.at(-1).payload.text, /Hanya admin grup/);
+  assert.equal(await prosesAutoAI(sockGrup, msgGrup('.aiauto on'), () => {}, { cekAdmin: async () => true }), true);
+  assert.equal(getG(grup).ai_auto, true);
+});
+
+test('dokumen: img2pdf & mergepdf dua tahap (deps palsu), komprespdf tanpa gs', async () => {
+  assert.deepEqual(uraiPerintahDokumen('.mergepdf selesai'), { perintah: 'mergepdf', selesai: true });
+  assert.equal(uraiPerintahDokumen('.img2pdf').perintah, 'img2pdf');
+  pendingMerge.clear();
+  const senderJid = '628123@s.whatsapp.net';
+  const unduhMedia = async () => Readable.from([Buffer.from('isi-file')]);
+  const deps = { unduhMedia };
+
+  const sockFoto = sockPalsu();
+  const msgFoto = { key: { remoteJid: senderJid }, message: { imageMessage: { caption: '.img2pdf', mimetype: 'image/jpeg', fileLength: 10 } } };
+  const depsFoto = { ...deps, gambarJadiPdf: async (_in, out) => fs.writeFileSync(out, Buffer.from('%PDF-palsu')) };
+  assert.equal(await prosesDokumen(sockFoto, msgFoto, () => {}, depsFoto), true);
+  assert.equal(sockFoto.sent.at(-1).payload.mimetype, 'application/pdf');
+  assert.equal(sockFoto.sent.at(-1).payload.document.toString(), '%PDF-palsu');
+
+  const msgPdf = (nama) => ({
+    key: { remoteJid: senderJid },
+    message: { documentMessage: { mimetype: 'application/pdf', fileName: nama, fileLength: 10, caption: '.mergepdf' } }
+  });
+  const sock = sockPalsu();
+  assert.equal(await prosesDokumen(sock, msgPdf('a.pdf'), () => {}, deps), true);
+  assert.equal(await prosesDokumen(sock, msgPdf('b.pdf'), () => {}, deps), true);
+  assert.match(sock.sent.at(-1).payload.text, /ke-2/);
+  const depsGabung = { ...deps, gabungPdf: async (daftar, out) => { assert.equal(daftar.length, 2); fs.writeFileSync(out, Buffer.from('%PDF-gabungan')); } };
+  assert.equal(await prosesDokumen(sock, { key: { remoteJid: senderJid }, message: { conversation: '.mergepdf selesai' } }, () => {}, depsGabung), true);
+  assert.equal(sock.sent.at(-1).payload.document.toString(), '%PDF-gabungan');
+  assert.equal(pendingMerge.size, 0);
+
+  const sockGs = sockPalsu();
+  const msgGs = { key: { remoteJid: senderJid }, message: { documentMessage: { mimetype: 'application/pdf', fileName: 'a.pdf', fileLength: 10, caption: '.komprespdf' } } };
+  assert.equal(await prosesDokumen(sockGs, msgGs, () => {}, { ...deps, cekGs: async () => false }), true);
+  assert.match(sockGs.sent.at(-1).payload.text, /ghostscript/);
+  pendingMerge.clear();
+});
+
+test('brat/qc: parsing & filter stiker teks', () => {
+  assert.deepEqual(uraiBrat('!brat halo dunia'), { teks: 'halo dunia' });
+  assert.equal(uraiBrat('.brats'), null);
+  assert.deepEqual(uraiQC('.qc'), { teks: '' });
+  assert.match(bangunFilterBrat('halo dunia apa kabar', null), /drawtext=/);
+  assert.match(bangunFilterBrat('halo dunia apa kabar', null), /expansion=none/);
+  const filterQc = bangunFilterQC({ nama: 'Budi', pesan: 'halo semuanya apa kabar', waktu: '10:30', font: null });
+  assert.match(filterQc, /drawbox=/);
+  assert.match(filterQc, /Budi/);
+  assert.match(filterQc, /halo/);
+});
+
+test('dashboard: api status butuh token, halaman memuat QR & grup, POST toggle bekerja', async (t) => {
+  const dash = await buatServerDashboard({
+    port: 0, host: '127.0.0.1', token: 'token-uji',
+    getState: () => ({ akun: 'akun_uji', status: 'ONLINE ✅', qr: 'qr-palsu-untuk-uji' }),
+    log: () => {}
+  });
+  t.after(() => dash.server.close());
+  const dasar = 'http://127.0.0.1:' + dash.port;
+  const tanpaToken = await fetch(dasar + '/api/status', { redirect: 'manual' });
+  assert.equal(tanpaToken.status, 401);
+  const denganToken = await fetch(dasar + '/api/status?token=token-uji');
+  assert.equal(denganToken.status, 200);
+  const jsonStatus = await denganToken.json();
+  assert.equal(jsonStatus.akun, 'akun_uji');
+  assert.equal(jsonStatus.adaQr, true);
+  assert.ok('statistik' in jsonStatus);
+
+  const halaman = await (await fetch(dasar + '/?token=token-uji')).text();
+  assert.match(halaman, /WA Bot Terminal — Dashboard/);
+  assert.match(halaman, /data:image\/png;base64/);
+
+  updG('888777@g.us', { ai_auto: false });
+  const post = await fetch(dasar + '/grup?token=token-uji', {
+    method: 'POST', redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'jid=888777@g.us&field=ai_auto&value=1'
+  });
+  assert.equal(post.status, 302);
+  assert.equal(getG('888777@g.us').ai_auto, true);
+});
+
+test('monitor: ambang stuck, jeda anti-restart-loop, dan restart hanya diminta sekali', async () => {
+  _catatanSesi.clear();
+  const akun = 'akun-monitor-uji';
+  const T = 1700000000000;
+  const dasar = { akun, statusBot: 'Terputus (menyambung ulang...)', sekarang: T, ambangMs: 5 * 60 * 1000, jedaRestartMs: 2 * 60 * 1000 };
+  assert.equal(perluRestart(dasar), false, 'pertama terpantau: catat acuan saja');
+  assert.equal(perluRestart({ ...dasar, sekarang: T + 4 * 60 * 1000 }), false);
+  assert.equal(perluRestart({ ...dasar, sekarang: T + 6 * 60 * 1000 }), true);
+  tandaiRestartDiminta(akun, T + 6 * 60 * 1000);
+  assert.equal(perluRestart({ ...dasar, sekarang: T + 7 * 60 * 1000 }), false, 'dalam jeda anti-loop');
+  assert.equal(perluRestart({ ...dasar, statusBot: 'ONLINE ✅', sekarang: T + 30 * 60 * 1000 }), false);
+
+  _catatanSesi.clear();
+  let jumlahRestart = 0;
+  await periksaKesehatan({ akun, statusBot: 'Terputus', sekarang: T, restart: async () => { jumlahRestart++; } });
+  const hasil = await periksaKesehatan({ akun, statusBot: 'Terputus', sekarang: T + 6 * 60 * 1000, restart: async () => { jumlahRestart++; }, ambangMs: 5 * 60 * 1000, jedaRestartMs: 2 * 60 * 1000 });
+  assert.equal(hasil.restartDiminta, true);
+  assert.equal(jumlahRestart, 1);
+  _catatanSesi.clear();
+});
+
+test('menu WA memuat AI lanjutan, leveling RPG, dan dokumen', () => {
+  const menu = teksMenuWA();
+  assert.match(menu, /AI LANJUTAN/);
+  assert.match(menu, /\.ocr/);
+  assert.match(menu, /\.transkrip/);
+  assert.match(menu, /LEVELING & EKONOMI RPG/);
+  assert.match(menu, /\.daily/);
+  assert.match(menu, /\.img2pdf/);
+  assert.match(menu, /!brat/);
 });

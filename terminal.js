@@ -23,6 +23,8 @@ const { cekYtDlp } = require('./opsi12_downloader');
 const { aiTerkonfigurasi } = require('./opsi13_ai');
 const { kirimLogKeOwner, logPerubahanKeanggotaanBot } = require('./opsi16_broadcast');
 const { prosesBatchPesan } = require('./handler');
+const { buatServerDashboard } = require('./dashboard');
+const { jalankanMonitor } = require('./opsi19_monitor');
 const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, ambilStatistik } = require('./util');
 
 // Redam log rutin libsignal ("Closing session" per sesi Signal) yang mengotori terminal.
@@ -64,6 +66,9 @@ let sedangKeluar = false;
 let timerSambungUlang = null;
 let sudahBackupOtomatis = false;
 let sudahPasangTimerExpired = false;
+let sudahPasangMonitor = false;
+let qrTerbaru = null;
+let serverDashboard = null;
 
 // Ctrl+C pertama saat spam berjalan = hentikan spam saja; tanpa spam = keluar bersih.
 async function tutupBersih(sinyal) {
@@ -76,6 +81,7 @@ async function tutupBersih(sinyal) {
   sedangKeluar = true;
   console.log('\n👋 Menutup bot (' + sinyal + ')...');
   if (timerSambungUlang) { clearTimeout(timerSambungUlang); timerSambungUlang = null; }
+  try { if (serverDashboard) serverDashboard.close(); } catch (_) {}
   try { rl.close(); } catch (_) {}
   try { if (sock) sock.end(undefined); } catch (_) {}
   process.exit(0);
@@ -162,6 +168,7 @@ function cetakHeader() {
   console.log(' [9] Opsi 9 : ADB Console — perangkat sendiri via USB/WiFi debugging (lokal terminal)');
   console.log(' [10] Opsi 10: Video Lirik Otomatis (OLED Code 9:16) — audio + LRC/teks -> MP4 (juga via WA: !vl)');
   console.log(' [11] Opsi 11: Backup Sesi & Konfigurasi ke .zip (folder backup/)');
+  console.log(' [12] Opsi 12: Web Dashboard (browser) — nyala/matikan http://localhost:3000');
   console.log(' [0] Keluar');
   console.log('====================================================');
 }
@@ -740,12 +747,34 @@ async function menuOpsi11Backup() {
   }
 }
 
+async function menuOpsi12Dashboard() {
+  console.log('\n--- [OPSI 12: WEB DASHBOARD] ---');
+  if (serverDashboard) {
+    serverDashboard.close();
+    serverDashboard = null;
+    console.log('🛑 Web dashboard dimatikan.');
+    return;
+  }
+  try {
+    const hasil = await buatServerDashboard({
+      getState: () => ({ akun: akunAktif, status: statusBot, qr: qrTerbaru }),
+      log: console.log
+    });
+    serverDashboard = hasil.server;
+    console.log('🌐 Dashboard: ' + hasil.url + ' (bind ' + hasil.host + ':' + hasil.port + ')');
+    console.log('   Statistik live, QR login terakhir, daftar grup + toggle is_allowed/ai_auto.');
+    if (!process.env.WA_DASHBOARD_TOKEN && hasil.host === '0.0.0.0') console.log('   ⚠️ Bind terbuka tanpa WA_DASHBOARD_TOKEN — isi token di .env!');
+  } catch (e) {
+    console.log('❌ Gagal menyalakan dashboard: ' + e.message + ' (port sudah dipakai?)');
+  }
+}
+
 async function loopMenu() {
   if (menuSudahJalan) return;
   menuSudahJalan = true;
   while (menuSudahJalan) {
     cetakHeader();
-    const pilihan = (await tanya('Pilih menu [0-11]: ')).trim();
+    const pilihan = (await tanya('Pilih menu [0-12]: ')).trim();
     try {
     if (pilihan === '1') await menuOpsi1();
     else if (pilihan === '2') await menuOpsi2();
@@ -761,6 +790,7 @@ async function loopMenu() {
     else if (pilihan === '9') await menuOpsi9Adb();
     else if (pilihan === '10') await menuOpsi10Video();
     else if (pilihan === '11') await menuOpsi11Backup();
+    else if (pilihan === '12') await menuOpsi12Dashboard();
     else if (pilihan === '0') await tutupBersih('menu keluar');
     } catch (e) {
       console.log('❌ Menu gagal dijalankan:', e.message);
@@ -781,6 +811,30 @@ sudahPasangTimerExpired = true;
 const pindaiExpired = () => { if (sock && !apiConfig) prosesGrupKedaluwarsa(sock, console.log).catch((e) => console.log('[OPSI 3] Gagal pindai expired:', e.message)); };
 setTimeout(pindaiExpired, 15000);
 setInterval(pindaiExpired, 60 * 60 * 1000);
+}
+// Health monitor: jaring pengaman reconnect bila sesi macet (di luar jalur
+// backoff reconnect biasa di connection.update). Hanya menyentuh sesi aktif
+// (generasi soket berjalan); sesi tersimpan lain tidak diganggu. Status
+// "menunggu login" diperlakukan sehat agar tidak restart saat user belum scan.
+if (!sudahPasangMonitor) {
+sudahPasangMonitor = true;
+jalankanMonitor({
+akun: () => akunAktif,
+statusBot: () => (statusBot.includes('ONLINE') || statusBot.includes('Terputus') ? statusBot : 'ONLINE (menunggu login)'),
+log: console.log,
+intervalMs: 60000,
+restart: async () => {
+try { if (sock) sock.end(undefined); } catch (_) {}
+await start().catch((e) => console.log('[MONITOR] Restart sesi gagal:', e.message));
+}
+});
+console.log('[MONITOR] Health monitor sesi aktif (cek tiap 60 dtk).');
+}
+// Web dashboard otomatis bila WA_DASHBOARD=1 di .env/shell (atau menu [12]).
+if (process.env.WA_DASHBOARD === '1' && !serverDashboard) {
+buatServerDashboard({ getState: () => ({ akun: akunAktif, status: statusBot, qr: qrTerbaru }), log: console.log })
+.then((h) => { serverDashboard = h.server; console.log('[DASHBOARD] ' + h.url); })
+.catch((e) => console.log('[DASHBOARD] Gagal menyala otomatis:', e.message));
 }
 const gen = ++generasiSoket;
 if (!akunAktif) akunAktif = await pilihAtauBuatAkun();
@@ -875,6 +929,7 @@ loopMenu();
 const soketIni = sock;
 sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
 if (gen !== generasiSoket || sedangGantiAkun) return;
+if (qr) qrTerbaru = qr;
 if (qr && perluLoginBaru) {
 if (metodeLogin === '1') {
 console.log('\n📷 Scan QR Code untuk akun [' + akunAktif + ']:\n');
@@ -919,6 +974,7 @@ start().catch((e) => console.log('❌ Gagal menyambung ulang:', e.message));
 } else if (connection === 'open') {
 if (timerSambungUlang) { clearTimeout(timerSambungUlang); timerSambungUlang = null; }
 percobaanSambung = 0;
+qrTerbaru = null;
 statusBot = 'ONLINE ✅';
 if (perluLoginBaru) {
 perluLoginBaru = false;

@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { teksPesan } = require('./opsi2_stiker');
-const { idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik } = require('./util');
+const { idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, punyaAksesPremium } = require('./util');
 
 function binaryYtDlp() { return process.env.YTDLP_PATH || 'yt-dlp'; }
 
@@ -117,7 +117,7 @@ async function prosesDownloader(sock, msg, log = console.log, deps = {}) {
     await balas('❌ Link itu bukan link ' + labelJenis(cmd.jenis) + ' yang valid. Periksa kembali URL-nya ya.\n' + TEKS_BANTUAN_DOWNLOADER);
     return true;
   }
-  if (!deps.tanpaRateLimit) {
+  if (!deps.tanpaRateLimit && !punyaAksesPremium(msg)) {
     const giliran = cobaAmbilGiliran(kunciPenggunaDariPesan(msg) + ':downloader', deps.rateLimitMs);
     if (!giliran.boleh) { await balas(pesanCooldown(giliran.sisaMs)); return true; }
   }

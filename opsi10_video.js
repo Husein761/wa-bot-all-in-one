@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const { streamKeBuffer, idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik } = require('./util');
+const { streamKeBuffer, idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, punyaAksesPremium } = require('./util');
 const { bukaWrapper, teksPesan, angkaFileLength } = require('./opsi2_stiker');
 
 const WARNA = {
@@ -692,7 +692,7 @@ async function prosesVideoLirik(sock, msg, log = console.log, deps = {}) {
     const ukuranMeta = angkaFileLength(audio.node.fileLength);
     if (ukuranMeta > 25 * 1024 * 1024) { await balas('❌ Media terlalu besar (maks 25 MB).'); return true; }
     if (!(await cekFFmpegVideo())) { await balas('❌ ffmpeg (libx264/aac) belum terinstall di server. Install: *sudo apt install -y ffmpeg* (Termux: *pkg install ffmpeg*), lalu restart bot.'); return true; }
-    if (!deps.tanpaRateLimit) {
+    if (!deps.tanpaRateLimit && !punyaAksesPremium(msg)) {
       const giliran = cobaAmbilGiliran(kunciPenggunaDariPesan(msg) + ':vl', deps.rateLimitMs);
       if (!giliran.boleh) { await balas(pesanCooldown(giliran.sisaMs)); return true; }
     }

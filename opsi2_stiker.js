@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const { streamKeBuffer, idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik } = require('./util');
+const { streamKeBuffer, idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, punyaAksesPremium } = require('./util');
 
 const run = (file, args) => new Promise((res, rej) =>
   execFile(file, args, { timeout: 60000, maxBuffer: 4 * 1024 * 1024 }, (e, _stdout, stderr) => {
@@ -248,7 +248,7 @@ async function prosesStiker(sock, msg, log = console.log, deps = {}) {
   // Rate limiter per pengguna — hanya untuk permintaan yang valid (lolos
   // cek jenis/durasi/ukuran/ffmpeg di atas), jadi yang ditolak formatnya
   // tidak menghanguskan jatah cooldown.
-  if (!deps.tanpaRateLimit) {
+  if (!deps.tanpaRateLimit && !punyaAksesPremium(msg)) {
     const giliran = cobaAmbilGiliran(kunciPenggunaDariPesan(msg) + ':stiker', deps.rateLimitMs);
     if (!giliran.boleh) {
       await sock.sendMessage(jid, { text: pesanCooldown(giliran.sisaMs) }, { quoted: msg }).catch(() => {});

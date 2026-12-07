@@ -178,7 +178,7 @@ function pesanCooldown(sisaMs) {
 
 // --- Statistik sesi berjalan (dashboard terminal) ---------------------------
 // Counter in-memory sejak bot start — dicatat handler & tiap opsi yang sukses.
-const _statistik = { pesan: 0, stiker: 0, videoLirik: 0, downloader: 0, ai: 0, games: 0, mediaEfek: 0, broadcast: 0, error: 0 };
+const _statistik = { pesan: 0, stiker: 0, videoLirik: 0, downloader: 0, ai: 0, games: 0, mediaEfek: 0, broadcast: 0, dokumen: 0, rpg: 0, error: 0 };
 function catatStatistik(jenis) {
   if (Object.prototype.hasOwnProperty.call(_statistik, jenis)) _statistik[jenis]++;
 }
@@ -203,4 +203,31 @@ function pengirimAdalahOwner(msg) {
   return normalisasiNomor(String(jid).split('@')[0]) === owner;
 }
 
-module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner };
+// --- Role & hak akses bertingkat ---------------------------------------------
+// Owner Utama   : OWNER_NUMBER — semua akses (broadcast, jadwal, sistem).
+// Moderator     : MODERATOR_NUMBERS (pisah koma di .env) — staff bot: akses
+//                 premium (AI/downloader/media tanpa rate limit) TANPA hak
+//                 mengubah pengaturan sistem (broadcast tetap owner-only).
+// User Biasa    : semua nomor lain — fitur publik + rate limiter normal.
+function daftarModerator() {
+  return String(process.env.MODERATOR_NUMBERS || '')
+    .split(',')
+    .map((n) => normalisasiNomor(n))
+    .filter((n) => n.length >= 9 && n.length <= 15);
+}
+function nomorPengirim(msg) {
+  const jid = msg?.key?.participant || msg?.key?.participantPn || msg?.key?.remoteJid || '';
+  return normalisasiNomor(String(jid).split('@')[0]);
+}
+function peranPengguna(msg) {
+  if (pengirimAdalahOwner(msg)) return 'owner';
+  if (daftarModerator().includes(nomorPengirim(msg))) return 'moderator';
+  return 'user';
+}
+// Akses premium = bisa memakai perintah berat tanpa cooldown rate limiter.
+function punyaAksesPremium(msg) {
+  const peran = peranPengguna(msg);
+  return peran === 'owner' || peran === 'moderator';
+}
+
+module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner, daftarModerator, nomorPengirim, peranPengguna, punyaAksesPremium };
