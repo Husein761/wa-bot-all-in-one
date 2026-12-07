@@ -1,3 +1,6 @@
+// Muat .env PALING PERTAMA — modul lain (mis. opsi3_grup membaca
+// WA_GROUPS_CONFIG) membaca process.env saat dimuat.
+require('./env').muatEnv();
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const readline = require('readline');
@@ -8,13 +11,19 @@ const os = require('os');
 const https = require('https');
 
 const { kirimPesanAman } = require('./opsi1_pesan');
-const { prosesStiker, cekFFmpeg } = require('./opsi2_stiker');
-const { loadG, getG, updG, prosesGrup, prosesMenuPrivat, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, invalidasiMetadataGrup, botAdalahAdmin } = require('./opsi3_grup');
-const { getSystemStatus, getPublicIP, getWikipedia, getCuaca, hitungMatematika, prosesJarvis, getWaktu, encodeBase64, decodeBase64, konversiSatuan, translateText, getFakta, getQuote, getIpInfo } = require('./opsi4_jarvis');
-const { kirimSpam, prosesSpam, hentikanSemuaSpam, adaSpamAktif } = require('./opsi5_spam');
+const { cekFFmpeg } = require('./opsi2_stiker');
+// Routing pesan WA kini di handler.js — terminal hanya memakai yang ini:
+const { loadG, getG, updG, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, invalidasiMetadataGrup, botAdalahAdmin, prosesGrupKedaluwarsa } = require('./opsi3_grup');
+const { getSystemStatus, getPublicIP, getWikipedia, getCuaca, hitungMatematika, getWaktu, encodeBase64, decodeBase64, konversiSatuan, translateText, getFakta, getQuote, getIpInfo } = require('./opsi4_jarvis');
+const { kirimSpam, hentikanSemuaSpam, adaSpamAktif } = require('./opsi5_spam');
 const { cekAdb, daftarPerangkat, ambilInfoPerangkat, screenshot, installApk, pushFile, pullFile, shellPerangkat, rebootPerangkat, uninstallPaket, namaPaketValid } = require('./opsi9_adb');
-const { prosesVideoLirik, buatVideoLirik, cekFFmpegVideo, cekWhisper, transkripOtomatis, uraiLrc, uraiSrt, bagiWaktuRata, durasiAudioFile, slugJudul } = require('./opsi10_video');
-const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin } = require('./util');
+const { buatVideoLirik, cekFFmpegVideo, cekWhisper, transkripOtomatis, uraiLrc, uraiSrt, bagiWaktuRata, durasiAudioFile, slugJudul } = require('./opsi10_video');
+const { buatBackup } = require('./opsi11_backup');
+const { cekYtDlp } = require('./opsi12_downloader');
+const { aiTerkonfigurasi } = require('./opsi13_ai');
+const { kirimLogKeOwner, logPerubahanKeanggotaanBot } = require('./opsi16_broadcast');
+const { prosesBatchPesan } = require('./handler');
+const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, ambilStatistik } = require('./util');
 
 // Redam log rutin libsignal ("Closing session" per sesi Signal) yang mengotori terminal.
 pasangFilterLogLibsignal();
@@ -53,6 +62,8 @@ let generasiSoket = 0;
 let percobaanSambung = 0;
 let sedangKeluar = false;
 let timerSambungUlang = null;
+let sudahBackupOtomatis = false;
+let sudahPasangTimerExpired = false;
 
 // Ctrl+C pertama saat spam berjalan = hentikan spam saja; tanpa spam = keluar bersih.
 async function tutupBersih(sinyal) {
@@ -132,6 +143,11 @@ function cetakHeader() {
   console.log('====================================================');
   console.log(' Akun Aktif     : ' + (akunAktif || '-'));
   console.log(' Status Koneksi : ' + statusBot);
+  const stDasbor = ambilStatistik();
+  let jmlGrupCfg = 0;
+  try { jmlGrupCfg = Object.keys(loadG()).length; } catch (_) {}
+  console.log(' Statistik      : pesan ' + stDasbor.pesan + ' • stiker ' + stDasbor.stiker + ' • video lirik ' + stDasbor.videoLirik + ' • downloader ' + stDasbor.downloader + ' • AI ' + stDasbor.ai + ' • games ' + stDasbor.games + ' • efek ' + stDasbor.mediaEfek + ' • broadcast ' + stDasbor.broadcast + ' • error ' + stDasbor.error + ' (sejak start)');
+  console.log(' Sistem         : grup terconfig ' + jmlGrupCfg + ' • RAM proses ' + (process.memoryUsage().rss / 1048576).toFixed(0) + ' MB • RAM sistem ' + ((os.totalmem() - os.freemem()) / 1073741824).toFixed(1) + '/' + (os.totalmem() / 1073741824).toFixed(1) + ' GB • loadavg ' + os.loadavg()[0].toFixed(2) + ' • uptime bot ' + Math.round(process.uptime()) + ' dtk');
   console.log(' Pembuat        : Husein761');
   console.log(' Instagram      : https://www.instagram.com/hsnn.2014/');
   console.log('----------------------------------------------------');
@@ -145,6 +161,7 @@ function cetakHeader() {
   console.log(' [8] Opsi 8 : Tools Bonus (Waktu, Terjemahan, Konversi, Base64, dll)');
   console.log(' [9] Opsi 9 : ADB Console — perangkat sendiri via USB/WiFi debugging (lokal terminal)');
   console.log(' [10] Opsi 10: Video Lirik Otomatis (OLED Code 9:16) — audio + LRC/teks -> MP4 (juga via WA: !vl)');
+  console.log(' [11] Opsi 11: Backup Sesi & Konfigurasi ke .zip (folder backup/)');
   console.log(' [0] Keluar');
   console.log('====================================================');
 }
@@ -222,6 +239,8 @@ async function menuOpsi2() {
   console.log(' • Balas / kirim FOTO dengan caption : !s (alias .s, !stiker, .sticker)');
   console.log(' • Balas / kirim VIDEO/GIF (5–60 dtk): !a (alias .a, !sa) — min 5 dtk, maks 1 menit; tanpa audio tetap jadi stiker');
   console.log(' • ffmpeg + libwebp                  : ' + ((await cekFFmpeg()) ? '✅ terinstall' : '❌ TIDAK ditemukan — install: sudo apt install -y ffmpeg'));
+  console.log(' • Downloader WA (!tt/!ig/!yt)     : yt-dlp ' + ((await cekYtDlp()) ? '✅ terinstall' : '❌ tidak ada — install: pip install yt-dlp (atau set YTDLP_PATH di .env)'));
+  console.log(' • AI Chatbot WA (.ai/.gpt/.gemini): ' + (() => { const k = aiTerkonfigurasi(); return k.gemini || k.openai ? '✅ key ' + [k.gemini ? 'Gemini' : '', k.openai ? 'OpenAI' : ''].filter(Boolean).join(' + ') + ' terisi di .env' : 'ℹ️ opsional, belum ada API key di .env (isi GEMINI_API_KEY / OPENAI_API_KEY)'; })());
 }
 
 async function menuOpsi3() {
@@ -254,7 +273,7 @@ async function menuOpsi3() {
     const waTxt = waGrup
       ? 'WA[pesan:' + (waGrup.announce ? 'admin' : 'semua') + ' info:' + (waGrup.restrict ? 'admin' : 'semua') + ' tambah:' + (waGrup.memberAddMode ? 'semua' : 'admin') + (waGrup.joinApprovalMode ? ' +persetujuan' : '') + ']'
       : 'WA[-]';
-    console.log('     ↳ AutoTerima:' + (g.auto_approve ? 'ON' : 'OFF') + ' | KickLangsung: ' + kickAktif + ' | AntiBaru: ' + antiBaru + ' | ' + waTxt + ' | (atur via .penel/.setinfoadmin dkk di chat grup)');
+    console.log('     ↳ AutoTerima:' + (g.auto_approve ? 'ON' : 'OFF') + ' | Expired:' + (g.expired_date || 'permanen') + ' | KickLangsung: ' + kickAktif + ' | AntiBaru: ' + antiBaru + ' | ' + waTxt + ' | (atur via .panel/.setinfoadmin dkk di chat grup; .penel = alias lama)');
   });
 
   const pilih = parseInt(await tanya('\nPilih nomor grup (0 batal): '), 10);
@@ -275,6 +294,8 @@ async function menuOpsi3() {
   const bad = await tanya('Badwords (kosongkan utk tetap) [' + (g.badwords || '-') + ']: ');
   const wel = await tanya('Welcome (Enter utk tetap) [' + g.welcome_msg + ']: ');
   const leave = await tanya('Leave (Enter utk tetap) [' + (g.leave_msg || '') + ']: ');
+  const expiredInput = (await tanya('Masa Aktif/Expired (YYYY-MM-DD, "off" = permanen, Enter = tetap) [' + (g.expired_date || 'permanen') + ']: ')).trim();
+  const expiredBaru = expiredInput === '' ? (g.expired_date || '') : (/^(off|permanen)$/i.test(expiredInput) ? '' : (/^\d{4}-\d{2}-\d{2}$/.test(expiredInput) ? expiredInput : (g.expired_date || '')));
 
   const badwordsBaru = bad !== '' ? bad : g.badwords;
   updG(g.group_jid, {
@@ -290,7 +311,8 @@ async function menuOpsi3() {
     max_warns: (() => { const n = parseInt(warn, 10); return warn && Number.isFinite(n) && n > 0 ? Math.min(n, 100) : g.max_warns; })(),
     badwords: yn(toxic, g.anti_toxic) && !badwordsBaru ? 'anjing, babi, bangsat, kontol, memek, tolol, goblok' : badwordsBaru,
     welcome_msg: wel !== '' ? wel : g.welcome_msg,
-    leave_msg: leave !== '' ? leave : g.leave_msg
+    leave_msg: leave !== '' ? leave : g.leave_msg,
+    expired_date: expiredBaru
   });
   console.log('✅ Pengaturan grup tersimpan!');
 }
@@ -701,12 +723,27 @@ async function menuOpsi6GantiAkun() {
   return false;
 }
 
+async function menuOpsi11Backup() {
+  console.log('\n--- [OPSI 11: BACKUP SESI & KONFIGURASI KE .ZIP] ---');
+  console.log('Isi backup: folder sesi ' + SESSIONS_DIR + ' + groups_config.json (+ .env bila ada).');
+  console.log('⚠️ Berkas .zip berisi kredensial sesi yang bisa dipakai orang lain masuk sebagai bot — simpan privat, jangan dibagikan/diunggah ke repo.');
+  console.log('Pulihkan: ekstrak zip di folder tujuan, lalu jalankan bot seperti biasa.');
+  const yakin = (await tanya('Ketik YA untuk membuat backup sekarang: ')).trim().toUpperCase();
+  if (yakin !== 'YA') return console.log('ℹ️ Dibatalkan.');
+  try {
+    const hasil = await buatBackup({ dirSesi: SESSIONS_DIR });
+    console.log('✅ Backup selesai: ' + hasil.filePath + ' (' + hasil.jumlahBerkas + ' berkas, ' + (hasil.ukuranByte / 1048576).toFixed(2) + ' MB)');
+  } catch (e) {
+    console.log('❌ Backup gagal: ' + e.message);
+  }
+}
+
 async function loopMenu() {
   if (menuSudahJalan) return;
   menuSudahJalan = true;
   while (menuSudahJalan) {
     cetakHeader();
-    const pilihan = (await tanya('Pilih menu [0-10]: ')).trim();
+    const pilihan = (await tanya('Pilih menu [0-11]: ')).trim();
     try {
     if (pilihan === '1') await menuOpsi1();
     else if (pilihan === '2') await menuOpsi2();
@@ -721,6 +758,7 @@ async function loopMenu() {
     else if (pilihan === '8') await menuOpsi8Bonus();
     else if (pilihan === '9') await menuOpsi9Adb();
     else if (pilihan === '10') await menuOpsi10Video();
+    else if (pilihan === '11') await menuOpsi11Backup();
     else if (pilihan === '0') await tutupBersih('menu keluar');
     } catch (e) {
       console.log('❌ Menu gagal dijalankan:', e.message);
@@ -729,12 +767,35 @@ async function loopMenu() {
 }
 async function start() {
 hapusTempLama();
+// Backup otomatis sekali per proses bila WA_BACKUP_OTOMATIS=1 di .env/shell.
+if (process.env.WA_BACKUP_OTOMATIS === '1' && !sudahBackupOtomatis) {
+sudahBackupOtomatis = true;
+buatBackup({ dirSesi: SESSIONS_DIR }).then((h) => console.log('[BACKUP] Otomatis: ' + h.filePath + ' (' + h.jumlahBerkas + ' berkas)')).catch((e) => console.log('[BACKUP] Otomatis gagal (dilewati): ' + e.message));
+}
+// Pindai grup expired tiap jam: bot keluar otomatis dari grup yang masa
+// aktifnya habis (pesan pertama di grup tsb juga langsung ditangani).
+if (!sudahPasangTimerExpired) {
+sudahPasangTimerExpired = true;
+const pindaiExpired = () => { if (sock && !apiConfig) prosesGrupKedaluwarsa(sock, console.log).catch((e) => console.log('[OPSI 3] Gagal pindai expired:', e.message)); };
+setTimeout(pindaiExpired, 15000);
+setInterval(pindaiExpired, 60 * 60 * 1000);
+}
 const gen = ++generasiSoket;
 if (!akunAktif) akunAktif = await pilihAtauBuatAkun();
 if (gen !== generasiSoket) return;
 const sessionPath = path.join(SESSIONS_DIR, akunAktif);
 if (!fs.existsSync(sessionPath)) fs.mkdirSync(sessionPath, { recursive: true });
 const apiConfigPath = path.join(sessionPath, 'api_config.json');
+// Kredensial Cloud API dari .env/shell (WA_CLOUD_PHONE_ID + WA_CLOUD_TOKEN)
+// didahulukan atas api_config.json per-akun — tanpa menulis token ke disk.
+const envPhoneId = String(process.env.WA_CLOUD_PHONE_ID || '').trim();
+const envToken = String(process.env.WA_CLOUD_TOKEN || '').trim();
+if (envPhoneId && envToken) {
+apiConfig = { phoneId: envPhoneId, token: envToken };
+statusBot = 'ONLINE (WhatsApp Cloud API) ✅';
+loopMenu();
+return;
+}
 if (fs.existsSync(apiConfigPath)) {
 try {
 apiConfig = JSON.parse(fs.readFileSync(apiConfigPath, 'utf8'));
@@ -834,6 +895,7 @@ sudahMintaKode = false;
 if (lastDisconnect?.error?.output?.statusCode === DisconnectReason.loggedOut) {
 statusBot = 'SESI BERAKHIR (logout) — pilih [6] Ganti/Tambah Akun untuk login ulang';
 console.log('\n⚠️ Sesi akun [' + akunAktif + '] sudah logout dari WhatsApp. Pilih menu [6] untuk login ulang. (Folder sesi tidak dihapus otomatis.)');
+kirimLogKeOwner(soketIni, '⚠️ Sesi akun [' + akunAktif + '] LOGOUT dari WhatsApp — bot berhenti melayani sampai login ulang lewat terminal (menu [6]).', console.log).catch(() => {});
 loopMenu();
 } else {
 percobaanSambung++;
@@ -862,6 +924,8 @@ loopMenu();
 sock.ev.on('group-participants.update', (u) => {
 if (gen !== generasiSoket) return;
 invalidasiMetadataGrup(u.id);
+// Laporkan ke chat pribadi owner bila bot dimasukkan/dikeluarkan/dijadikan admin.
+logPerubahanKeanggotaanBot(soketIni, u, console.log).catch((e) => console.log('[OPSI 16] Gagal log owner:', e.message));
 prosesMemberGrup(soketIni, u).catch((e) => console.log('[OPSI 3] Gagal proses member grup:', e.message));
 });
 sock.ev.on('group.join-request', (u) => {
@@ -874,19 +938,8 @@ prosesPesanDihapus(soketIni, u).catch((e) => console.log('[OPSI 3] Gagal proses 
 });
 sock.ev.on('messages.upsert', async ({ messages }) => {
 if (gen !== generasiSoket) return;
-for (const m of messages) {
-if (!m.message || m.key.fromMe) continue;
-try {
-if (await prosesGrup(soketIni, m, console.log)) continue;
-if (await prosesMenuPrivat(soketIni, m)) continue;
-if (await prosesStiker(soketIni, m, console.log)) continue;
-if (await prosesVideoLirik(soketIni, m, console.log)) continue;
-if (await prosesJarvis(soketIni, m, console.log)) continue;
-if (await prosesSpam(soketIni, m, console.log)) continue;
-} catch (e) {
-console.log('[ERROR] Gagal memproses pesan dari ' + (m.key.remoteJid || '?') + ':', e.message);
-}
-}
+// Routing pesan tinggal di handler.js (terminal hanya memasang guard generasi).
+await prosesBatchPesan(soketIni, messages, console.log, { abaikan: () => gen !== generasiSoket || sedangGantiAkun });
 });
 }
 start().catch((e) => { console.error('❌ Gagal memulai bot:', e.message); process.exitCode = 1; });

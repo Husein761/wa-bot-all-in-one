@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const { streamKeBuffer, idUnik } = require('./util');
+const { streamKeBuffer, idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik } = require('./util');
 const { bukaWrapper, teksPesan, angkaFileLength } = require('./opsi2_stiker');
 
 const WARNA = {
@@ -342,14 +342,49 @@ async function transkripOtomatis(audioPath, dirKeluar) {
 }
 
 let sedangRender = false;
+const antreanRender = [];
+const MAKS_ANTRIAN_RENDER = 5;
 function renderSedangBerjalan() { return sedangRender; }
+function infoAntreanRender() {
+  return { sedangBerjalan: sedangRender, jumlahAntrean: antreanRender.length, maksAntrean: MAKS_ANTRIAN_RENDER };
+}
+// Posisi (1-based) yang akan didapat pekerjaan baru bila dimasukkan sekarang:
+// pekerjaan yang sedang dirender = 1, lalu antrean yang belum mulai.
+function posisiAntreanBerikutnya() {
+  return (sedangRender ? 1 : 0) + antreanRender.length + 1;
+}
+function prosesAntreanRender() {
+  if (sedangRender) return;
+  const job = antreanRender.shift();
+  if (!job) return;
+  sedangRender = true;
+  job.tugas().then(
+    (hasil) => { job.selesaikan(hasil); },
+    (err) => { job.tolak(err); }
+  ).finally(() => {
+    sedangRender = false;
+    prosesAntreanRender();
+  });
+}
 
-// Render satu video lirik. Melempar error bila ffmpeg absen, audio tak ada,
-// atau render lain sedang berjalan (render video berat — satu per proses).
+// Render satu video lirik lewat antrean FIFO: tetap hanya SATU ffmpeg yang
+// jalan pada satu waktu (RAM/CPU aman di grup ramai), tapi panggilan lain
+// TIDAK ditolak — mereka menunggu giliran. Antrean dibatasi agar memori
+// tidak menumpuk bila terlalu banyak permintaan sekaligus.
 async function buatVideoLirik(opsi) {
+  if (antreanRender.length >= MAKS_ANTRIAN_RENDER) {
+    throw new Error('antrean render video lirik penuh (' + MAKS_ANTRIAN_RENDER + ' permintaan menunggu) — coba lagi setelah antrean berkurang');
+  }
+  return new Promise((resolve, reject) => {
+    antreanRender.push({ tugas: () => buatSatuVideoLirik(opsi), selesaikan: resolve, tolak: reject });
+    prosesAntreanRender();
+  });
+}
+
+// Isi satu pekerjaan render. Melempar error bila ffmpeg absen / audio tak ada.
+async function buatSatuVideoLirik(opsi) {
   const audioPath = String(opsi.audioPath || '');
   if (!audioPath || !fs.existsSync(audioPath)) throw new Error('file audio tidak ditemukan: ' + (audioPath || '(kosong)'));
-  if (sedangRender) throw new Error('sudah ada render video lirik yang sedang berjalan — tunggu selesai dulu');
   if (!(await cekFFmpegVideo())) throw new Error('ffmpeg dengan libx264/aac tidak ditemukan. Install: sudo apt install -y ffmpeg (Termux: pkg install ffmpeg)');
   const log = typeof opsi.log === 'function' ? opsi.log : () => {};
   const durasi = await durasiAudioFile(audioPath);
@@ -380,10 +415,10 @@ async function buatVideoLirik(opsi) {
   }
   if (dipakai.gaya !== gayaDiminta || !dipakai.kursor) log('ℹ️ Gaya render diturunkan agar muat (' + dipakai.gaya + (dipakai.kursor ? '' : ', tanpa kursor') + ') — ' + hasilBangun.jumlahDrawtext + ' drawtext.');
 
-  sedangRender = true;
+  // Flag sedangRender dikelola prosesAntreanRender (pemilik antrean), bukan
+  // pekerjaan ini — pekerjaan hanya berjalan saat antrean memanggilnya.
   const t0 = Date.now();
-  try {
-    await new Promise((res, rej) => {
+  await new Promise((res, rej) => {
       const args = ['-y', '-i', audioPath,
         '-filter_complex', hasilBangun.filter,
         '-map', '[vout]', '-map', '0:a',
@@ -411,9 +446,6 @@ async function buatVideoLirik(opsi) {
         return rej(err);
       });
     });
-  } finally {
-    sedangRender = false;
-  }
   if (!fs.existsSync(outPath) || !fs.statSync(outPath).size) throw new Error('ffmpeg selesai tanpa menghasilkan berkas video');
   return {
     outPath, durasi, jumlahBaris: baris.length,
@@ -660,8 +692,16 @@ async function prosesVideoLirik(sock, msg, log = console.log, deps = {}) {
     const ukuranMeta = angkaFileLength(audio.node.fileLength);
     if (ukuranMeta > 25 * 1024 * 1024) { await balas('❌ Media terlalu besar (maks 25 MB).'); return true; }
     if (!(await cekFFmpegVideo())) { await balas('❌ ffmpeg (libx264/aac) belum terinstall di server. Install: *sudo apt install -y ffmpeg* (Termux: *pkg install ffmpeg*), lalu restart bot.'); return true; }
-    if (renderSedangBerjalan()) { await balas('⏳ Bot sedang me-render video lirik lain — tunggu selesai, lalu kirim ulang perintahnya ya.'); return true; }
-    await balas('🎬 Menerima media, membuat video lirik *' + judul + '*… (render 1080×1920 bisa beberapa menit)');
+    if (!deps.tanpaRateLimit) {
+      const giliran = cobaAmbilGiliran(kunciPenggunaDariPesan(msg) + ':vl', deps.rateLimitMs);
+      if (!giliran.boleh) { await balas(pesanCooldown(giliran.sisaMs)); return true; }
+    }
+    const infoAntre = infoAntreanRender();
+    if (infoAntre.sedangBerjalan || infoAntre.jumlahAntrean > 0) {
+      await balas('⏳ Antrean render video lirik: posisi ke-' + posisiAntreanBerikutnya() + ' — bot me-render satu per satu agar tidak bentrok. Permintaanmu tetap diproses, tunggu giliran ya.');
+    } else {
+      await balas('🎬 Menerima media, membuat video lirik *' + judul + '*… (render 1080×1920 bisa beberapa menit)');
+    }
     const buf = await streamKeBuffer(await unduh(audio.node, audio.tipeDownload));
     if (!buf.length) throw new Error('unduhan media kosong (0 byte)');
     if (buf.length > 25 * 1024 * 1024) throw new Error('media terlalu besar setelah diunduh (' + buf.length + ' byte)');
@@ -692,6 +732,7 @@ async function prosesVideoLirik(sock, msg, log = console.log, deps = {}) {
       video: videoBuf, mimetype: 'video/mp4',
       caption: '🎬 *' + judul + '* — video lirik otomatis (OLED code, 9:16)\nBaris: ' + hasil.jumlahBaris + ' • Ukuran: ' + Math.round(videoBuf.length / 1024) + ' KB'
     }, { quoted: msg });
+    catatStatistik('videoLirik');
     log('[OPSI 10] Video lirik terkirim ke ' + jid + ' (' + hasil.jumlahBaris + ' baris, ' + Math.round(hasil.renderMs / 1000) + ' dtk)');
     return true;
   } catch (e) {
@@ -706,7 +747,7 @@ async function prosesVideoLirik(sock, msg, log = console.log, deps = {}) {
 }
 
 module.exports = {
-  prosesVideoLirik, buatVideoLirik, bangunFilter, cekFFmpegVideo, cekWhisper, renderSedangBerjalan,
+  prosesVideoLirik, buatVideoLirik, bangunFilter, cekFFmpegVideo, cekWhisper, renderSedangBerjalan, infoAntreanRender, posisiAntreanBerikutnya,
   uraiLrc, uraiSrt, uraiLirik, barisDariTeks, bagiWaktuRata, normalisasiBarisWaktu,
   kodekanBaris, escapeDrawtext, slugJudul, namaKode, perintahVideoLirik, audioDariPesan,
   sumberMediaDariPesan, dokumenLirikDariPesan, pendingVideoLirik,

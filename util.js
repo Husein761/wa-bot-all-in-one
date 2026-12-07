@@ -136,4 +136,71 @@ function sesiSudahLogin(creds) {
   return Boolean(me.name && me.name !== '~');
 }
 
-module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin };
+// --- Rate limiter per pengguna untuk perintah berat (!s/!a/!vl/downloader/AI)
+// Jeda dibaca dari WA_RATE_LIMIT_MS di process.env (default 4000 ms; 0 = mati)
+// — diisi dari .env/shell saat start, dan bisa dimatikan total di test (0).
+// Hanya aksi yang LOLOS validasi yang dicatat — perintah yang ditolak karena
+// format/durasi tidak ikut menghanguskan jatah cooldown pengguna.
+const _cooldownTerakhir = new Map();
+function jedaRateLimitMs(depsMs) {
+  if (depsMs !== undefined && depsMs !== null) {
+    const n = Number(depsMs);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  }
+  const n = parseInt(process.env.WA_RATE_LIMIT_MS || '4000', 10);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 60000) : 0;
+}
+function kunciPenggunaDariPesan(msg) {
+  const jid = msg?.key?.remoteJid || '';
+  const sender = msg?.key?.participant || msg?.key?.participantPn || jid;
+  return jid + '|' + sender;
+}
+// Coba ambil giliran: { boleh:true } bila lewat atau limiter mati; bila belum
+// lewat jeda, { boleh:false, sisaMs } dan waktu terakhir TIDAK diperbarui.
+function cobaAmbilGiliran(kunci, jedaMs) {
+  const jeda = jedaRateLimitMs(jedaMs);
+  if (!jeda) return { boleh: true, sisaMs: 0 };
+  const kini = Date.now();
+  const terakhir = _cooldownTerakhir.get(kunci) || 0;
+  const sisa = terakhir + jeda - kini;
+  if (sisa > 0) return { boleh: false, sisaMs: sisa };
+  if (_cooldownTerakhir.size > 500) {
+    for (const [k, v] of _cooldownTerakhir) if (kini - v > jeda) _cooldownTerakhir.delete(k);
+  }
+  _cooldownTerakhir.set(kunci, kini);
+  return { boleh: true, sisaMs: 0 };
+}
+function resetRateLimit() { _cooldownTerakhir.clear(); }
+function pesanCooldown(sisaMs) {
+  const dtk = Math.max(1, Math.ceil((Number(sisaMs) || 0) / 1000));
+  return '⏳ Pelan-pelan ya — tunggu ' + dtk + ' detik sebelum memakai perintah berat lagi (anti-spam per pengguna).';
+}
+
+// --- Statistik sesi berjalan (dashboard terminal) ---------------------------
+// Counter in-memory sejak bot start — dicatat handler & tiap opsi yang sukses.
+const _statistik = { pesan: 0, stiker: 0, videoLirik: 0, downloader: 0, ai: 0, games: 0, mediaEfek: 0, broadcast: 0, error: 0 };
+function catatStatistik(jenis) {
+  if (Object.prototype.hasOwnProperty.call(_statistik, jenis)) _statistik[jenis]++;
+}
+function ambilStatistik() { return { ..._statistik }; }
+function resetStatistik() { for (const k of Object.keys(_statistik)) _statistik[k] = 0; }
+
+// --- Owner bot (dari .env OWNER_NUMBER) -------------------------------------
+function nomorOwner() {
+  return normalisasiNomor(process.env.OWNER_NUMBER || '');
+}
+function jidOwner() {
+  const n = nomorOwner();
+  return n ? n + '@s.whatsapp.net' : null;
+}
+// Apakah pengirim pesan adalah owner bot? Nomor dibandingkan sebagai digit
+// ternormalisasi (device suffix & format +62/08 diabaikan). Tanpa
+// OWNER_NUMBER di .env, tidak ada yang dianggap owner.
+function pengirimAdalahOwner(msg) {
+  const owner = nomorOwner();
+  if (!owner) return false;
+  const jid = msg?.key?.participant || msg?.key?.participantPn || msg?.key?.remoteJid || '';
+  return normalisasiNomor(String(jid).split('@')[0]) === owner;
+}
+
+module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner };

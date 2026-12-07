@@ -1,0 +1,13 @@
+.git
+node_modules
+.env
+wa-sesi-pribadi
+sesi_wa
+auth_info
+sessions
+temp
+hasil_video
+hasil_adb
+backup
+groups_config.json
+*.log

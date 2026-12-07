@@ -11,7 +11,9 @@ groups_config.json
 groups_config.json.korup-*.bak
 groups_config.json.tmp
 .env
+backup/
 *.log
+!/.env.example
 # JANGAN PERNAH UPLOAD sesi login / perangkat yang sudah tertaut:
 wa-sesi-pribadi/
 api_config.json

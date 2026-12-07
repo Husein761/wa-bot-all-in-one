@@ -109,12 +109,13 @@ const PERINTAH_MANAJEMEN_GRUP = new Set([
   'warn', 'resetwarn', 'cekwarn', 'warncheck', 'listwarn', 'topwarn', 'warnlist',
   'linkgc', 'linkgrup', 'resetlink', 'ownergc', 'leave', 'vote', 'poll',
   'requests', 'requestlist', 'joinrequests', 'approverequest', 'rejectrequest',
-  'creategroup', 'buatgrup', 'joingroup', 'gabunggrup', 'listgroups', 'daftargrup', 'infogrup'
+  'creategroup', 'buatgrup', 'joingroup', 'gabunggrup', 'listgroups', 'daftargrup', 'infogrup',
+  'setexpired', 'cehexpired', 'expired', 'perpanjang'
 ]);
 
 const DEFAULT_BADWORDS = 'anjing, babi, bangsat, kontol, memek, tolol, goblok';
 
-// Semua fitur panel default OFF untuk grup baru — admin menyalakan manual via .penel.
+// Semua fitur panel default OFF untuk grup baru — admin menyalakan manual via .panel.
 const FITUR_PANEL = [
   'anti_link', 'anti_channel', 'anti_forward', 'anti_virtex', 'anti_spam', 'anti_toxic',
   'anti_sticker', 'anti_media', 'anti_mention', 'anti_telp', 'anti_emoji',
@@ -196,6 +197,7 @@ function teksPanel(st, subject) {
   const baris = (nama, field) => '• ' + nama + ' [' + s(st[field]) + ']';
   return [
     '*🤖 PANEL ADMIN — ' + subject + '*',
+    'Dibuka dengan *.panel* (alias lama *.penel* juga tetap bisa).',
     'Bot per-grup: ' + (st.is_allowed ? 'AKTIF' : 'NONAKTIF (atur di terminal menu 3)') + ' | Batas warn: ' + st.max_warns + 'x',
     'Semua fitur default OFF — nyalakan manual dengan perintah di bawah.',
     '',
@@ -229,18 +231,19 @@ function teksPanel(st, subject) {
     baris('antidelete (tampilkan pesan terhapus)', 'anti_delete'),
     '• welcome [' + s(st.welcome_msg || st.leave_msg) + ']' + (st.welcome_msg ? ' (teks: ' + st.welcome_msg.slice(0, 40) + ')' : ''),
     baris('autoapprove (auto terima permintaan gabung)', 'auto_approve'),
+    '• masa aktif (expired): ' + (st.expired_date || 'permanen') + ' — atur: *.setexpired YYYY-MM-DD* / *.setexpired off*',
     '',
     '*Cara mengubah:*',
-    '• *.penel antilink on* / *.penel antilink off*',
-    '• *.penel kicklink on* — langsung kick bila melanggar link',
-    '• *.penel autoapprove on* / *off*',
-    '• *.penel welcome on* / *off*',
-    '• *.penel reset* — matikan semua fitur panel',
+    '• *.panel antilink on* / *.panel antilink off*',
+    '• *.panel kicklink on* — langsung kick bila melanggar link',
+    '• *.panel autoapprove on* / *off*',
+    '• *.panel welcome on* / *off*',
+    '• *.panel reset* — matikan semua fitur panel',
     '',
     '*Permintaan gabung (butuh mode Persetujuan Bergabung di WA):*',
-    '• *.penel requests* — lihat daftar pending',
-    '• *.penel approve* — setujui semua pending',
-    '• *.penel approve @user* / *.penel reject @user*'
+    '• *.panel requests* — lihat daftar pending',
+    '• *.panel approve* — setujui semua pending',
+    '• *.panel approve @user* / *.panel reject @user*'
   ].join('\n');
 }
 
@@ -257,7 +260,8 @@ const DEFAULTS_GRUP = {
   kick_spam: false, kick_toxic: false, kick_sticker: false, kick_media: false,
   kick_mention: false, kick_telp: false, kick_emoji: false,
   auto_approve: false,
-  badwords: '', max_warns: 3, welcome_msg: '', leave_msg: ''
+  badwords: '', max_warns: 3, welcome_msg: '', leave_msg: '',
+  expired_date: '', skor_game: {}
 };
 
 function getG(jid, name = 'Grup') {
@@ -284,10 +288,53 @@ function updG(jid, u) {
   return c[jid];
 }
 
+// --- Masa sewa grup (expired_date: 'YYYY-MM-DD' | '') -----------------------
+// Kosong = permanen. Bila terisi & hari itu sudah lewat, bot memberitahu lalu
+// KELUAR dari grup (sekali per grup per proses — dicegah dobel via Set ini).
+const _grupExpiredDitangani = new Set();
+function tanggalAkhirExpired(st) {
+  const raw = String(st?.expired_date || '').trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (!m) return null;
+  const akhir = new Date(+m[1], +m[2] - 1, +m[3], 23, 59, 59, 999);
+  return Number.isFinite(akhir.getTime()) ? akhir : null;
+}
+function grupSudahExpired(st, sekarang = new Date()) {
+  const akhir = tanggalAkhirExpired(st);
+  return akhir ? sekarang > akhir : false;
+}
+function teksStatusExpired(st, sekarang = new Date()) {
+  const raw = String(st?.expired_date || '').trim();
+  if (!raw) return 'permanen (tanpa batas)';
+  const akhir = tanggalAkhirExpired(st);
+  if (!akhir) return raw + ' (format tidak valid — anggap permanen)';
+  if (sekarang > akhir) return raw + ' — SUDAH HABIS';
+  const sisaHari = Math.ceil((akhir.getTime() - sekarang.getTime()) / 86400000);
+  return raw + ' (sisa ' + sisaHari + ' hari)';
+}
+async function tanganiGrupExpired(sock, jid, st, log = console.log) {
+  if (_grupExpiredDitangani.has(jid)) return true;
+  _grupExpiredDitangani.add(jid);
+  log('[OPSI 3] Masa aktif grup ' + jid + ' habis (' + st.expired_date + ') — bot keluar.');
+  await sock.sendMessage(jid, { text: '⛔ Masa aktif bot di grup ini berakhir pada *' + st.expired_date + '*.\nBot keluar sekarang. Hubungi pemilik bot untuk memperpanjang masa aktifnya. Terima kasih!' }).catch(() => {});
+  await sock.groupLeave(jid).catch((e) => log('[OPSI 3] Gagal keluar dari grup expired ' + jid + ': ' + e.message));
+  return true;
+}
+// Pindai semua grup terconfig: yang expired -> bot keluar. Dipanggil berkala
+// oleh terminal.js (tiap jam) + pesan pertama di grup expired ditangani
+// langsung di prosesGrup.
+async function prosesGrupKedaluwarsa(sock, log = console.log) {
+  const keluar = [];
+  for (const [jid, st] of Object.entries(loadG())) {
+    if (grupSudahExpired(st)) { await tanganiGrupExpired(sock, jid, st, log); keluar.push(jid); }
+  }
+  return keluar;
+}
+
 const streamToBuf = streamKeBuffer;
 
 // Perintah bot yang dikecualikan dari moderasi & tidak perlu masuk cache anti-delete.
-const RE_PERINTAH_BOT = /^(!|\.)(s|a|sa|stiker|sticker|ping|wiki|cuaca|hitung|kalkulator|qr|ip|ipinfo|sysinfo|jarvis|joke|menu|help|bantuan|videolirik|vidlirik|lirikvideo|vlyric|vl|lirik|rvo|readviewonce|penel|panel|spam|stopspam|waktu|time|jam|fakta|quote|kutipan|base64|unbase64|decode64|translate|tr|konversi|convert|add|kick|promote|demote|setmsgadmin|setinfoadmin|setaddadmin|setgcpic|setfotogrup|delgcpic|hapusfotogrup|gcpic|fotogrup|creategroup|buatgrup|joingroup|gabunggrup|listgroups|daftargrup|requests|requestlist|joinrequests|approverequest|rejectrequest)(?=\s|$)/i;
+const RE_PERINTAH_BOT = /^(!|\.)(s|a|sa|stiker|sticker|tt|tiktok|ig|instagram|ytmp3|ytmp4|yt|youtube|mp3|ai|gpt|gemini|tebakkata|susunkata|math|family100|hint|stopgame|leaderboard|topskor|skorku|afk|unafk|remind|remindlist|cancelremind|salat|jadwalsalat|jadwalsolat|meme|removebg|nobg|rembg|nightcore|bass|chipmunk|bcgc|jadwalbc|jadwalbclist|jadwalbchapus|setexpired|cehexpired|expired|perpanjang|ping|wiki|cuaca|hitung|kalkulator|qr|ip|ipinfo|sysinfo|jarvis|joke|menu|help|bantuan|videolirik|vidlirik|lirikvideo|vlyric|vl|lirik|rvo|readviewonce|penel|panel|spam|stopspam|waktu|time|jam|fakta|quote|kutipan|base64|unbase64|decode64|translate|tr|konversi|convert|add|kick|promote|demote|setmsgadmin|setinfoadmin|setaddadmin|setgcpic|setfotogrup|delgcpic|hapusfotogrup|gcpic|fotogrup|creategroup|buatgrup|joingroup|gabunggrup|listgroups|daftargrup|requests|requestlist|joinrequests|approverequest|rejectrequest)(?=\s|$)/i;
 
 function labelMediaPesan(mc) {
   if (mc.stickerMessage) return '[Stiker]';
@@ -371,7 +418,7 @@ function teksMenuWA() {
     "• *.listgroups* — Daftar semua grup yang dimasuki bot",
     "• *.vote Judul | Opsi1 | Opsi2* — Buat polling grup",
     "• *.infogrup* — Cek status pengaturan grup",
-    "• *.penel* — Panel admin: semua fitur, auto-kick per aturan, auto terima gabung",
+    "• *.panel* (alias *.penel*) — Panel admin: semua fitur, auto-kick per aturan, auto terima gabung",
     "• *.leave* — Keluarkan bot dari grup",
     "",
     "*🎨 STIKER & MEDIA (Semua Anggota)*",
@@ -381,7 +428,37 @@ function teksMenuWA() {
     "",
     "*🎬 VIDEO LIRIK OTOMATIS [Opsi 10] (Semua Anggota)*",
     "• *!vl Judul* (alias *!videolirik*, *.vidlirik*, *!lirikvideo*, *!lirik*) — Kirim audio/video dengan caption perintah + lirik di baris berikutnya, atau balas audio/video dengan perintah itu; bot membalas MP4 lirik OLED 9:16 (maks media 25 MB)",
-    "• Dua langkah ala stiker: ketik *!vl Judul* dulu, lalu kirim lirik multi-baris / file .lrc yang dibalas *!vl* & audionya dalam 5 menit — *!vl batal* untuk membatalkan. Tanpa lirik dicoba transkrip otomatis (whisper)",
+    "• Dua langkah ala stiker: ketik *!vl Judul* dulu, lalu kirim lirik multi-baris / file .lrc yang dibalas *!vl* & audionya dalam 5 menit — *!vl batal* untuk membatalkan. Tanpa lirik dicoba transkrip otomatis (whisper). Render berjalan SATU per satu lewat antrean otomatis",
+    "",
+    "*📥 MEDIA DOWNLOADER (Semua Anggota, butuh yt-dlp di server)*",
+    "• *!tt <link>* — Unduh video TikTok",
+    "• *!ig <link>* — Unduh Reels/video Instagram",
+    "• *!yt <link>* — Unduh video YouTube (MP4) • *!ytmp3 <link>* — audio MP3",
+    "",
+    "*🤖 AI CHATBOT OPSIONAL (butuh API key di .env server)*",
+    "• *.ai <pertanyaan>* / *.gemini <pertanyaan>* / *.gpt <pertanyaan>* — Tanya AI (tanpa key, bot membalas cara mengaktifkannya)",
+    "",
+    "*🎮 MINI-GAMES GRUP (Semua Anggota)*",
+    "• *.tebakkata* / *.susunkata* / *.math* / *.family100* — Mulai game (jawaban diketik pesan biasa); *.hint*, *.stopgame*",
+    "• *.leaderboard* / *.skorku* — Papan peringkat & skormu (tersimpan per grup)",
+    "",
+    "*😴 AFK, PENGINGAT & SALAT (Semua Anggota)*",
+    "• *.afk <alasan>* / *.afk off* — Tandai sibuk (bot membalas bila kamu di-mention)",
+    "• *.remind 30m <teks>* (dtk/m/jam/hari) / *.remindlist* / *.cancelremind <id>* — Pengingat",
+    "• *.salat <kota>* — Jadwal salat hari ini (Kemenag)",
+    "",
+    "*🎨 EFEK MEDIA (Semua Anggota)*",
+    "• *!meme Teks Atas | Teks Bawah* (balas foto) — Meme teks atas-bawah",
+    "• *!removebg* (balas foto) — Hapus latar SOLID jadi transparan",
+    "• *!nightcore* / *!bass* / *!chipmunk* (balas audio/video) — Efek suara",
+    "",
+    "*📢 OWNER BOT SAJA (OWNER_NUMBER di .env)*",
+    "• *.bcgc <pesan>* — Broadcast ke semua grup (jeda aman 3–8 dtk)",
+    "• *.jadwalbc HH:MM <pesan>* / *.jadwalbclist* / *.jadwalbchapus <id>* — Broadcast terjadwal harian",
+    "",
+    "*🎫 MASA AKTIF GRUP (Admin Grup)*",
+    "• *.setexpired YYYY-MM-DD* / *.setexpired off* — Atur masa sewa; *.cehexpired* — cek sisa masa aktif",
+    "• Lewat masa aktif, bot memberitahu lalu keluar otomatis dari grup",
     "",
     "*🧠 J.A.R.V.I.S & UTILITAS*",
     "• *!sysinfo* / *!ip* — Cek status server & IP publik",
@@ -434,6 +511,14 @@ async function prosesGrup(sock, msg, log = console.log) {
   const mc = msg.message || {};
   const txt = (mc.conversation || mc.extendedTextMessage?.text || mc.imageMessage?.caption || mc.videoMessage?.caption || mc.audioMessage?.caption || mc.documentMessage?.caption || '').trim();
 
+  // Masa sewa habis: bot keluar & pesan ditahan — kecuali pesan itu sendiri
+  // perintah .setexpired dari admin grup yang memperpanjang/mematikan masa
+  // aktif (tetap diproses di blok perintah admin di bawah).
+  if (grupSudahExpired(st) && !/^[.!\/]setexpired(\s|$)/i.test(txt)) {
+    await tanganiGrupExpired(sock, jid, st, log);
+    return true;
+  }
+
   // Simpan teks/media ke cache untuk fitur Anti-Delete (perintah bot dilewati).
   // Media hanya dicatat label+caption-nya — isi berkasnya tidak disimpan di memori.
   if (msg.key?.id && !RE_PERINTAH_BOT.test(txt)) {
@@ -481,7 +566,7 @@ async function prosesGrup(sock, msg, log = console.log) {
   }
 
   // =====================================================================
-  // PANEL ADMIN (.penel / .panel) — boleh dibuka walau grup nonaktif di
+  // PANEL ADMIN (.panel / .panel) — boleh dibuka walau grup nonaktif di
   // terminal, supaya admin bisa menyalakan/mematikan fitur dari chat.
   // =====================================================================
   if (/^[.!\/](penel|panel)(\s|$)/i.test(txt)) {
@@ -509,13 +594,13 @@ async function prosesGrup(sock, msg, log = console.log) {
         u.leave_msg = '';
         updG(jid, u);
         log('[OPSI 3] Panel direset (semua fitur OFF) di ' + jid);
-        await kirimPanel('✅ Semua fitur panel dimatikan. Ketik *.penel* untuk melihat status.');
+        await kirimPanel('✅ Semua fitur panel dimatikan. Ketik *.panel* untuk melihat status.');
         return true;
       }
       if (['requests', 'request', 'pending', 'daftar'].includes(subPanel)) {
         const targets = await daftarRequest(sock, jid);
         if (!targets.length) { await kirimPanel('ℹ️ Tidak ada permintaan gabung yang pending.'); return true; }
-        const teksReq = '📥 *Permintaan gabung pending (' + targets.length + '):*\n' + targets.map((t, i) => (i + 1) + '. @' + t.split('@')[0]).join('\n') + '\n\nSetujui: *.penel approve* (semua) atau *.penel approve @user*';
+        const teksReq = '📥 *Permintaan gabung pending (' + targets.length + '):*\n' + targets.map((t, i) => (i + 1) + '. @' + t.split('@')[0]).join('\n') + '\n\nSetujui: *.panel approve* (semua) atau *.panel approve @user*';
         await kirimPanel(teksReq, targets);
         return true;
       }
@@ -528,7 +613,7 @@ async function prosesGrup(sock, msg, log = console.log) {
         return true;
       }
       if (['reject', 'tolak'].includes(subPanel)) {
-        if (!targetPanel) { await kirimPanel('Format: *.penel reject @user* (tag/balas pesan user yang ditolak)'); return true; }
+        if (!targetPanel) { await kirimPanel('Format: *.panel reject @user* (tag/balas pesan user yang ditolak)'); return true; }
         await aksiRequests(sock, jid, [targetPanel], 'reject');
         await kirimPanel('✅ Permintaan gabung @' + targetPanel.split('@')[0] + ' ditolak.', [targetPanel]);
         return true;
@@ -536,7 +621,7 @@ async function prosesGrup(sock, msg, log = console.log) {
       const namaPanel = subPanel.replace(/[_-]/g, '');
       const onOff = (tokenPanel[1] || '').toLowerCase();
       if (namaPanel === 'welcome') {
-        if (!['on', 'off'].includes(onOff)) { await kirimPanel('Format: *.penel welcome on* atau *.penel welcome off*'); return true; }
+        if (!['on', 'off'].includes(onOff)) { await kirimPanel('Format: *.panel welcome on* atau *.panel welcome off*'); return true; }
         if (onOff === 'on') updG(jid, { welcome_msg: 'Selamat datang @{user} di {group}!', leave_msg: 'Sampai jumpa @{user}.' });
         else updG(jid, { welcome_msg: '', leave_msg: '' });
         await kirimPanel('✅ Fitur *welcome*: ' + (onOff === 'on' ? 'AKTIF (ON)' : 'NONAKTIF (OFF)'));
@@ -544,11 +629,11 @@ async function prosesGrup(sock, msg, log = console.log) {
       }
       const fieldPanel = PETA_PANEL[namaPanel];
       if (!fieldPanel) {
-        await kirimPanel('❌ Fitur *' + tokenPanel[0] + '* tidak dikenal. Ketik *.penel* untuk daftar fitur, lalu contoh: *.penel antilink on*');
+        await kirimPanel('❌ Fitur *' + tokenPanel[0] + '* tidak dikenal. Ketik *.panel* untuk daftar fitur, lalu contoh: *.panel antilink on*');
         return true;
       }
       if (!['on', 'off'].includes(onOff)) {
-        await kirimPanel('Format: *.penel ' + tokenPanel[0] + ' on* atau *.penel ' + tokenPanel[0] + ' off*');
+        await kirimPanel('Format: *.panel ' + tokenPanel[0] + ' on* atau *.panel ' + tokenPanel[0] + ' off*');
         return true;
       }
       const statusOn = onOff === 'on';
@@ -669,6 +754,27 @@ async function prosesGrup(sock, msg, log = console.log) {
       }
       updG(jid, { max_warns: n });
       await sock.sendMessage(jid, { text: '✅ Batas warn diatur ke *' + n + 'x*' });
+      return true;
+    }
+    if (cmd === 'setexpired') {
+      const arg = prm.trim().toLowerCase();
+      if (!arg || arg === 'off' || arg === 'mati' || arg === 'permanen' || arg === 'hapus') {
+        updG(jid, { expired_date: '' });
+        await sock.sendMessage(jid, { text: '✅ Masa aktif grup dibuat *permanen* (tanpa batas expired).' });
+        return true;
+      }
+      const mm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(arg);
+      const tgl = mm ? new Date(+mm[1], +mm[2] - 1, +mm[3]) : null;
+      if (!mm || !tgl || tgl.getFullYear() !== +mm[1] || tgl.getMonth() !== +mm[2] - 1 || tgl.getDate() !== +mm[3]) {
+        await sock.sendMessage(jid, { text: 'Format: *.setexpired 2026-12-31* (YYYY-MM-DD) atau *.setexpired off* untuk permanen.' });
+        return true;
+      }
+      updG(jid, { expired_date: arg });
+      await sock.sendMessage(jid, { text: '✅ Masa aktif grup diatur sampai *' + arg + '*.\nStatus: ' + teksStatusExpired(getG(jid)) + '\nLewat tanggal itu bot otomatis memberitahu lalu keluar dari grup.' });
+      return true;
+    }
+    if (cmd === 'cehexpired' || cmd === 'expired' || cmd === 'perpanjang') {
+      await sock.sendMessage(jid, { text: '🎫 *Masa Aktif Bot di Grup Ini*: ' + teksStatusExpired(st) + '\nUbah (admin grup): *.setexpired 2026-12-31* / *.setexpired off*' });
       return true;
     }
     if (cmd === 'addbadword' && prm) {
@@ -958,7 +1064,7 @@ poll: { name: bagian[0], values: bagian.slice(1), selectableCount: 1 }
 return true;
 }
 // 8b. Permintaan gabung (padanan get/approve/rejectGroupMembershipRequests,
-// juga tersedia via .penel requests/approve/reject)
+// juga tersedia via .panel requests/approve/reject)
 if (cmd === 'requests' || cmd === 'requestlist' || cmd === 'joinrequests') {
   try {
     const targets = await daftarRequest(sock, jid);
@@ -1067,6 +1173,7 @@ const info = [
 '• Anti-Emoji    : ' + (st.anti_emoji ? 'ON' : 'OFF'),
 '• Kick Langsung : ' + ([['kick_link','link'],['kick_channel','channel'],['kick_forward','forward'],['kick_virtex','virtex'],['kick_spam','spam'],['kick_toxic','toxic'],['kick_sticker','sticker'],['kick_media','media'],['kick_mention','mention'],['kick_telp','telepon'],['kick_emoji','emoji']].filter(([f]) => st[f]).map(([, n]) => n).join(', ') || '-'),
 '• Auto-Terima   : ' + (st.auto_approve ? 'ON' : 'OFF'),
+'• Masa Aktif    : ' + teksStatusExpired(st),
 '• Batas Warn    : ' + st.max_warns + 'x',
 '• Badwords      : ' + (st.badwords || '-'),
 '• Welcome Msg   : ' + (st.welcome_msg || '-'),
@@ -1086,7 +1193,7 @@ if (botAdmin === false) return false;
 // MODERASI OTOMATIS UNTUK ANGGOTA NON-ADMIN
 // =====================================================================
 const ctx = mc.extendedTextMessage?.contextInfo || mc.imageMessage?.contextInfo || mc.videoMessage?.contextInfo || mc.documentMessage?.contextInfo || {};
-// Pesan perintah bot (!s/!a/!wiki/.menu/.penel/...) jangan sampai kena moderasi.
+// Pesan perintah bot (!s/!a/!wiki/.menu/.panel/...) jangan sampai kena moderasi.
 if (RE_PERINTAH_BOT.test(txt)) return false;
 let pel = null;
 let fieldKick = null;
@@ -1198,4 +1305,4 @@ if (action === 'add' && st.welcome_msg) await sock.sendMessage(id, { text: st.we
 if (action === 'remove' && st.leave_msg) await sock.sendMessage(id, { text: st.leave_msg.replace(/{user}/g, tag).replace(/{group}/g, gn), mentions: [jidUser] }).catch(() => {});
 }
 }
-module.exports = { loadG, getG, updG, saveG, prosesGrup, prosesMenuPrivat, teksMenuWA, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, botAdalahAdmin, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks };
+module.exports = { loadG, getG, updG, saveG, prosesGrup, prosesMenuPrivat, teksMenuWA, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, botAdalahAdmin, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks, grupSudahExpired, tanggalAkhirExpired, teksStatusExpired, tanganiGrupExpired, prosesGrupKedaluwarsa };

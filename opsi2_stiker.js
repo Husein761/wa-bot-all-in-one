@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const { streamKeBuffer, idUnik } = require('./util');
+const { streamKeBuffer, idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik } = require('./util');
 
 const run = (file, args) => new Promise((res, rej) =>
   execFile(file, args, { timeout: 60000, maxBuffer: 4 * 1024 * 1024 }, (e, _stdout, stderr) => {
@@ -209,7 +209,7 @@ async function webpDanAudioDariVideo(buf, ext = '.mp4') {
   }
 }
 
-async function prosesStiker(sock, msg, log = console.log) {
+async function prosesStiker(sock, msg, log = console.log, deps = {}) {
   const jid = msg.key.remoteJid;
   const mc = msg.message || {};
   const cmd = perintahStiker(teksPesan(mc));
@@ -245,6 +245,16 @@ async function prosesStiker(sock, msg, log = console.log) {
     log('[OPSI 2] ffmpeg/libwebp tidak ditemukan, stiker dibatalkan.');
     return true;
   }
+  // Rate limiter per pengguna — hanya untuk permintaan yang valid (lolos
+  // cek jenis/durasi/ukuran/ffmpeg di atas), jadi yang ditolak formatnya
+  // tidak menghanguskan jatah cooldown.
+  if (!deps.tanpaRateLimit) {
+    const giliran = cobaAmbilGiliran(kunciPenggunaDariPesan(msg) + ':stiker', deps.rateLimitMs);
+    if (!giliran.boleh) {
+      await sock.sendMessage(jid, { text: pesanCooldown(giliran.sisaMs) }, { quoted: msg }).catch(() => {});
+      return true;
+    }
+  }
 
   try {
     const buf = await streamKeBuffer(await downloadContentFromMessage(media.node, media.tipeDownload));
@@ -262,12 +272,14 @@ async function prosesStiker(sock, msg, log = console.log) {
     if (!sebagaiVideo) {
       const webp = await webpDariFoto(buf, ext);
       await sock.sendMessage(jid, { sticker: webp }, { quoted: msg });
+      catatStatistik('stiker');
       log(`[OPSI 2] Stiker terkirim ke ${jid}`);
       return true;
     }
     const { webp, ogg } = await webpDanAudioDariVideo(buf, ext);
     // Stiker dikirim duluan; voice note hanya menyusul bila ada audio.
     await sock.sendMessage(jid, { sticker: webp }, { quoted: msg });
+    catatStatistik('stiker');
     if (ogg) await sock.sendMessage(jid, { audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true });
     log(`[OPSI 2] Stiker ${ogg ? 'bersuara' : 'animasi (tanpa audio)'} terkirim ke ${jid}`);
     return true;

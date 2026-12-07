@@ -5,17 +5,28 @@ const os = require('node:os');
 const path = require('node:path');
 
 process.env.WA_GROUPS_CONFIG = path.join(os.tmpdir(), 'wa-bot-test-groups-' + process.pid + '.json');
+// Rate limiter dimatikan global untuk test lama (test khusus limiter memakai
+// rateLimitMs eksplisit lewat deps handler).
+process.env.WA_RATE_LIMIT_MS = '0';
 try { fs.unlinkSync(process.env.WA_GROUPS_CONFIG); } catch (_) {}
 
-const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin } = require('../util');
+const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, pengirimAdalahOwner, jidOwner } = require('../util');
+const { uraiEnv, muatEnv } = require('../env');
 const { kirimPesanAman } = require('../opsi1_pesan');
 const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
-const { loadG, getG, updG, ambilMetadataGrup, invalidasiMetadataGrup, prosesGrup, prosesMenuPrivat, teksMenuWA, botAdalahAdmin, labelStatusAksiPeserta, kodeInviteDariTeks } = require('../opsi3_grup');
+const { loadG, getG, updG, ambilMetadataGrup, invalidasiMetadataGrup, prosesGrup, prosesMenuPrivat, teksMenuWA, botAdalahAdmin, labelStatusAksiPeserta, kodeInviteDariTeks, grupSudahExpired, teksStatusExpired } = require('../opsi3_grup');
 const { kirimSpam, prosesSpam, adaSpamAktif } = require('../opsi5_spam');
 const { mediaDariPesan, teksPesan, perintahStiker, webpDariFoto, webpDanAudioDariVideo, prosesStiker, cekDurasiAnimasi, durasiDariBuffer } = require('../opsi2_stiker');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { uraiDaftarPerangkat, serialValid, namaPaketValid, cekAdb } = require('../opsi9_adb');
-const { uraiLrc, uraiSrt, uraiLirik, bagiWaktuRata, normalisasiBarisWaktu, kodekanBaris, escapeDrawtext, slugJudul, namaKode, bangunFilter, buatVideoLirik, prosesVideoLirik, perintahVideoLirik, audioDariPesan, sumberMediaDariPesan, pendingVideoLirik, durasiAudioFile, cekWhisper } = require('../opsi10_video');
+const { uraiLrc, uraiSrt, uraiLirik, bagiWaktuRata, normalisasiBarisWaktu, kodekanBaris, escapeDrawtext, slugJudul, namaKode, bangunFilter, buatVideoLirik, prosesVideoLirik, perintahVideoLirik, audioDariPesan, sumberMediaDariPesan, pendingVideoLirik, durasiAudioFile, cekWhisper, infoAntreanRender, posisiAntreanBerikutnya } = require('../opsi10_video');
+const { crc32, buatBufferZip, buatBackup } = require('../opsi11_backup');
+const { uraiPerintahDownloader, urlDownloaderValid, prosesDownloader } = require('../opsi12_downloader');
+const { uraiPerintahAI, jawabAI, panggilGemini, panggilOpenAI, modelAman, prosesAI } = require('../opsi13_ai');
+const { prosesGames, prosesSebutanAFK, uraiDurasiRemind, ambilJadwalSalat, teksJadwalSalat, soalMath, acakKata, statusAFK, gameAktif, daftarRemind, ambilAFK, buatRemind } = require('../opsi14_games');
+const { uraiMeme, uraiEfekAudio, bangunFilterMeme, bungkusTeksMeme } = require('../opsi15_media_efek');
+const { prosesBroadcast, kirimBroadcast, kirimLogKeOwner, logPerubahanKeanggotaanBot, jadwalBroadcast, validasiJam, jadwalJatuh, digitPesertaBaris } = require('../opsi16_broadcast');
+const { prosesBatchPesan } = require('../handler');
 const { Readable } = require('node:stream');
 
 function sockPalsu(extra = {}) {
@@ -908,4 +919,528 @@ test('privat: .menu di chat pribadi membalas menu WA berisi opsi 10 (!vl); grup 
   assert.equal(await prosesMenuPrivat(sockPalsu(), { key: { remoteJid: jidPrivat }, message: { conversation: 'halo' } }), false);
   assert.equal(await prosesMenuPrivat(sockPalsu(), { key: { remoteJid: JID_GRUP_UJI, participant: '628222@s.whatsapp.net' }, message: { conversation: '.menu' } }), false);
   assert.equal(await prosesMenuPrivat(sockPalsu(), { key: { remoteJid: jidPrivat, fromMe: true }, message: { conversation: '.menu' } }), false);
+});
+
+// --- v1.7: .env, rate limiter, antrean render, downloader, AI, backup -----
+test('env: uraiEnv menangani komentar/kutip/export/kunci invalid; muatEnv tidak menimpa nilai luar', () => {
+  const hasil = uraiEnv('# komentar\n\nA=1\nexport B=dua kata # komentar akhir\nC="nilai # bukan komentar"\nD=\'tunggal\'\n1SALAH=x\nTANPA_SAMA_DENGAN\nE=');
+  assert.equal(hasil.A, '1');
+  assert.equal(hasil.B, 'dua kata');
+  assert.equal(hasil.C, 'nilai # bukan komentar');
+  assert.equal(hasil.D, 'tunggal');
+  assert.equal(hasil['1SALAH'], undefined);
+  assert.equal(hasil.E, '');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-bot-env-'));
+  try {
+    const f = path.join(dir, '.env');
+    fs.writeFileSync(f, 'UJI_ENV_BARU=terisi\nUJI_ENV_LAMA=dari_file\n');
+    process.env.UJI_ENV_LAMA = 'dari_shell';
+    delete process.env.UJI_ENV_BARU;
+    const diisi = muatEnv(f);
+    assert.ok(diisi.includes('UJI_ENV_BARU'));
+    assert.ok(!diisi.includes('UJI_ENV_LAMA'));
+    assert.equal(process.env.UJI_ENV_BARU, 'terisi');
+    assert.equal(process.env.UJI_ENV_LAMA, 'dari_shell', 'nilai shell menang atas file');
+    assert.deepEqual(muatEnv(path.join(dir, 'tidak-ada.env')), []);
+  } finally {
+    delete process.env.UJI_ENV_BARU;
+    delete process.env.UJI_ENV_LAMA;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('rate limiter: giliran pertama lewat, kedua ditolak, kunci lain & jeda 0 bebas', () => {
+  resetRateLimit();
+  assert.equal(jedaRateLimitMs(0), 0);
+  assert.equal(jedaRateLimitMs(2500), 2500);
+  assert.equal(cobaAmbilGiliran('uji|a', 60000).boleh, true);
+  const kedua = cobaAmbilGiliran('uji|a', 60000);
+  assert.equal(kedua.boleh, false);
+  assert.ok(kedua.sisaMs > 0 && kedua.sisaMs <= 60000);
+  assert.equal(cobaAmbilGiliran('uji|b', 60000).boleh, true, 'pengguna lain tidak ikut terblokir');
+  assert.equal(cobaAmbilGiliran('uji|a', 0).boleh, true, 'jeda 0 = limiter mati');
+  resetRateLimit();
+});
+
+test('panel: .panel kini utama, alias .penel tetap bekerja; menu memuat downloader & AI', async () => {
+  const rPanel = await jalankanGrup(sockGrupWA(), '.panel');
+  assert.match(rPanel.terakhir.payload.text, /PANEL ADMIN/);
+  const rPenel = await jalankanGrup(sockGrupWA(), '.penel');
+  assert.match(rPenel.terakhir.payload.text, /PANEL ADMIN/);
+  const menu = teksMenuWA();
+  assert.match(menu, /\*\.panel\* \(alias \*\.penel\*\)/);
+  assert.match(menu, /MEDIA DOWNLOADER/);
+  assert.match(menu, /!tt <link>/);
+  assert.match(menu, /AI CHATBOT OPSIONAL/);
+  assert.match(menu, /\.ai <pertanyaan>/);
+});
+
+test('video lirik: antrean FIFO menjalankan dua render bergiliran (bukan menolak)', { skip: !ffmpegVideoAda }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-bot-antre-'));
+  try {
+    const wav = buatWavUji(dir, 2);
+    const baris = uraiLrc('[00:00.10] satu baris uji antrean');
+    const dasar = { audioPath: wav, baris, judul: 'Uji Antrean', lebar: 360, tinggi: 640, fps: 15, log: () => {} };
+    const p1 = buatVideoLirik({ ...dasar, outPath: path.join(dir, 'satu.mp4') });
+    const p2 = buatVideoLirik({ ...dasar, outPath: path.join(dir, 'dua.mp4') });
+    // Diluncurkan sinkron berurutan: job-1 berjalan, job-2 menunggu di antrean.
+    assert.equal(infoAntreanRender().sedangBerjalan, true);
+    assert.equal(infoAntreanRender().jumlahAntrean, 1);
+    assert.equal(posisiAntreanBerikutnya(), 3);
+    const [h1, h2] = await Promise.all([p1, p2]);
+    assert.ok(fs.existsSync(h1.outPath) && fs.statSync(h1.outPath).size > 1000);
+    assert.ok(fs.existsSync(h2.outPath) && fs.statSync(h2.outPath).size > 1000);
+    assert.deepEqual(infoAntreanRender(), { sedangBerjalan: false, jumlahAntrean: 0, maksAntrean: 5 });
+
+    // Pekerjaan yang gagal tidak menyandera antrean: job baik berikutnya tetap jalan.
+    const pBuruk = buatVideoLirik({ ...dasar, audioPath: path.join(dir, 'tidak-ada.mp3'), outPath: path.join(dir, 'buruk.mp4') });
+    const pBaik = buatVideoLirik({ ...dasar, outPath: path.join(dir, 'baik.mp4') });
+    await assert.rejects(pBuruk, /tidak ditemukan/);
+    const hBaik = await pBaik;
+    assert.ok(fs.existsSync(hBaik.outPath));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('downloader: parsing perintah, validasi host per platform, batas kata', () => {
+  assert.deepEqual(uraiPerintahDownloader('!tt https://www.tiktok.com/@u/video/1'), { perintah: 'tt', jenis: 'tiktok', format: 'video', url: 'https://www.tiktok.com/@u/video/1' });
+  assert.equal(uraiPerintahDownloader('!ytmp3 https://youtu.be/abc').format, 'audio');
+  assert.equal(uraiPerintahDownloader('!yt https://www.youtube.com/watch?v=x').jenis, 'youtube');
+  assert.equal(uraiPerintahDownloader('!ig').url, '', 'tanpa link: url kosong, handler membalas format');
+  assert.equal(uraiPerintahDownloader('!ttsurprise https://x'), null);
+  assert.equal(uraiPerintahDownloader('halo !tt link'), null);
+
+  assert.equal(urlDownloaderValid('https://vt.tiktok.com/abc/', 'tiktok'), true);
+  assert.equal(urlDownloaderValid('https://www.instagram.com/reel/X/', 'instagram'), true);
+  assert.equal(urlDownloaderValid('https://youtu.be/abc', 'youtube'), true);
+  assert.equal(urlDownloaderValid('https://example.com/video', 'tiktok'), false);
+  assert.equal(urlDownloaderValid('https://tiktok.com.evil.com/x', 'tiktok'), false);
+  assert.equal(urlDownloaderValid('bukan url', 'youtube'), false);
+});
+
+test('downloader: handler mengirim video hasil unduhan (deps palsu), menolak host salah & rate-limit', async () => {
+  const dirUji = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-bot-dl-'));
+  try {
+    const unduhFile = async ({ dirKeluar }) => {
+      fs.mkdirSync(dirKeluar, { recursive: true });
+      const filePath = path.join(dirKeluar, 'hasil_uji.mp4');
+      fs.writeFileSync(filePath, Buffer.from('video-palsu'));
+      return { filePath, judul: 'Video Pali' };
+    };
+    const deps = { cekYtDlp: async () => true, unduhFile, rateLimitMs: 60000 };
+    resetRateLimit();
+    const sock = sockPalsu();
+    const msg = { key: { remoteJid: '628123@s.whatsapp.net' }, message: { conversation: '!tt https://www.tiktok.com/@u/video/1' } };
+    assert.equal(await prosesDownloader(sock, msg, () => {}, deps), true);
+    const kirim = sock.sent.find((s) => s.payload.video);
+    assert.ok(kirim, 'video unduhan terkirim');
+    assert.equal(kirim.payload.mimetype, 'video/mp4');
+    // Perintah kedua dari pengguna yang sama dalam jeda limiter -> ditolak pelan-pelan.
+    assert.equal(await prosesDownloader(sock, msg, () => {}, deps), true);
+    assert.match(sock.sent.at(-1).payload.text, /Pelan-pelan|tunggu \d+ detik/);
+    resetRateLimit();
+
+    const sockHost = sockPalsu();
+    const msgHost = { key: { remoteJid: '628124@s.whatsapp.net' }, message: { conversation: '!tt https://example.com/x' } };
+    assert.equal(await prosesDownloader(sockHost, msgHost, () => {}, deps), true);
+    assert.match(sockHost.sent.at(-1).payload.text, /bukan link TikTok/);
+    assert.ok(!sockHost.sent.some((s) => s.payload.video));
+
+    const sockTanpa = sockPalsu();
+    const msgTanpa = { key: { remoteJid: '628125@s.whatsapp.net' }, message: { conversation: '!yt https://www.youtube.com/watch?v=x' } };
+    assert.equal(await prosesDownloader(sockTanpa, msgTanpa, () => {}, { cekYtDlp: async () => false }), true);
+    assert.match(sockTanpa.sent.at(-1).payload.text, /yt-dlp belum terinstall/);
+  } finally { resetRateLimit(); fs.rmSync(dirUji, { recursive: true, force: true }); }
+});
+
+test('AI: parsing, routing penyedia, dan parsing respons Gemini/OpenAI', async () => {
+  assert.deepEqual(uraiPerintahAI('.ai jelaskan fotosintesis'), { perintah: 'ai', penyedia: 'ai', prompt: 'jelaskan fotosintesis' });
+  assert.equal(uraiPerintahAI('!gpt halo').penyedia, 'gpt');
+  assert.equal(uraiPerintahAI('.gemini halo').penyedia, 'gemini');
+  assert.equal(uraiPerintahAI('.aixyz halo'), null);
+  assert.equal(modelAman('gpt-4o-mini', 'bawaan'), 'gpt-4o-mini');
+  assert.equal(modelAman('../../ jahat', 'bawaan'), 'bawaan');
+
+  const palsu = {
+    panggilGemini: async () => 'jawaban gemini',
+    panggilOpenAI: async () => 'jawaban openai'
+  };
+  assert.deepEqual(await jawabAI('x', 'ai', { ...palsu, konfigurasi: { gemini: true, openai: true } }), { teks: 'jawaban gemini', penyediaDipakai: 'Gemini' });
+  assert.deepEqual(await jawabAI('x', 'ai', { ...palsu, konfigurasi: { gemini: false, openai: true } }), { teks: 'jawaban openai', penyediaDipakai: 'OpenAI' });
+  assert.equal((await jawabAI('x', 'gpt', { ...palsu, konfigurasi: { gemini: true, openai: true } })).penyediaDipakai, 'OpenAI');
+  await assert.rejects(jawabAI('x', 'ai', { ...palsu, konfigurasi: { gemini: false, openai: false } }), (e) => e.kode === 'TIDAK_ADA_KEY');
+
+  const tangkap = {};
+  const fetchPalsu = async (url, body, headers) => {
+    tangkap.url = url; tangkap.body = body; tangkap.headers = headers;
+    return { candidates: [{ content: { parts: [{ text: 'Halo ' }, { text: 'dunia' }] } }] };
+  };
+  assert.equal(await panggilGemini('halo?', { apiKey: 'kunci-uji', fetchJsonPost: fetchPalsu }), 'Halo dunia');
+  assert.match(tangkap.url, /generativelanguage\.googleapis\.com.*gemini-2\.0-flash:generateContent/);
+  assert.equal(tangkap.headers['x-goog-api-key'], 'kunci-uji');
+  const fetchOpenAI = async () => ({ choices: [{ message: { content: 'Siap.' } }] });
+  assert.equal(await panggilOpenAI('halo?', { apiKey: 'kunci-uji', fetchJsonPost: fetchOpenAI }), 'Siap.');
+});
+
+test('AI: handler membalas jawaban, dan tanpa API key membalas cara mengaktifkan', async () => {
+  const sock = sockPalsu();
+  const deps = { konfigurasi: { gemini: true, openai: false }, panggilGemini: async () => 'Fotosintesis adalah…' };
+  const msg = { key: { remoteJid: '628123@s.whatsapp.net' }, message: { conversation: '.ai jelaskan fotosintesis' } };
+  assert.equal(await prosesAI(sock, msg, () => {}, deps), true);
+  assert.match(sock.sent.at(-1).payload.text, /AI \(Gemini\)/);
+  assert.match(sock.sent.at(-1).payload.text, /Fotosintesis/);
+
+  const sockTanpa = sockPalsu();
+  const msgTanpa = { key: { remoteJid: '628126@s.whatsapp.net' }, message: { conversation: '.ai halo' } };
+  assert.equal(await prosesAI(sockTanpa, msgTanpa, () => {}, { konfigurasi: { gemini: false, openai: false } }), true);
+  assert.match(sockTanpa.sent.at(-1).payload.text, /GEMINI_API_KEY/);
+
+  const sockKosong = sockPalsu();
+  assert.equal(await prosesAI(sockKosong, { key: { remoteJid: '628127@s.whatsapp.net' }, message: { conversation: '.ai' } }, () => {}, deps), true);
+  assert.match(sockKosong.sent.at(-1).payload.text, /contoh/);
+});
+
+test('backup: CRC32 dikenal, buffer zip ber-signature benar, buatBackup menyertakan sesi+config+env', async () => {
+  assert.equal(crc32(Buffer.from('123456789')), 0xCBF43926);
+  const zipKecil = buatBufferZip([{ namaDiZip: 'a/b.txt', isi: Buffer.from('isi uji') }]);
+  assert.equal(zipKecil.toString('ascii', 0, 4), 'PK\x03\x04');
+  assert.ok(zipKecil.includes(Buffer.from('a/b.txt')));
+  assert.ok(zipKecil.includes(Buffer.from('isi uji')));
+  assert.equal(zipKecil.toString('ascii', zipKecil.length - 22, zipKecil.length - 18), 'PK\x05\x06');
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-bot-backup-'));
+  try {
+    const dirSesi = path.join(root, 'wa-sesi-pribadi', 'akun_uji');
+    fs.mkdirSync(path.join(dirSesi, 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(dirSesi, 'creds.json'), '{}');
+    fs.writeFileSync(path.join(dirSesi, 'sub', 'data.txt'), 'data sesi');
+    const fileConfig = path.join(root, 'groups_config.json');
+    fs.writeFileSync(fileConfig, '{}');
+    const fileEnv = path.join(root, '.env');
+    fs.writeFileSync(fileEnv, 'RAHASIA=1\n');
+    const hasil = await buatBackup({ dirSesi: path.join(root, 'wa-sesi-pribadi'), fileConfig, fileEnv, dirKeluar: path.join(root, 'backup'), tanggal: new Date(2026, 0, 2, 3, 4, 5) });
+    assert.equal(hasil.jumlahBerkas, 4);
+    assert.ok(fs.existsSync(hasil.filePath));
+    assert.match(path.basename(hasil.filePath), /^wa-bot-backup-20260102-030405\.zip$/);
+    const isi = fs.readFileSync(hasil.filePath);
+    assert.equal(isi.toString('ascii', 0, 4), 'PK\x03\x04');
+    assert.ok(isi.includes(Buffer.from('wa-sesi-pribadi/akun_uji/creds.json')));
+    assert.ok(isi.includes(Buffer.from('groups_config.json')));
+    assert.ok(isi.includes(Buffer.from('data sesi')));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// --- v1.8: games/AFK/remind/salat, media efek, broadcast/owner, expired, handler, statistik ---
+function msgGrupUji(jidGrup, sender, conversation, mentionedJid = []) {
+  return {
+    key: { remoteJid: jidGrup, participant: sender, id: 'UJI' + Math.random().toString(36).slice(2, 9) },
+    message: {
+      conversation,
+      extendedTextMessage: { text: conversation, contextInfo: { mentionedJid } }
+    }
+  };
+}
+const tglLokal = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
+test('statistik util: catat/ambil/reset + owner dari OWNER_NUMBER', () => {
+  resetStatistik();
+  catatStatistik('pesan'); catatStatistik('pesan'); catatStatistik('stiker'); catatStatistik('bukan-jenis');
+  assert.deepEqual(ambilStatistik(), { pesan: 2, stiker: 1, videoLirik: 0, downloader: 0, ai: 0, games: 0, mediaEfek: 0, broadcast: 0, error: 0 });
+  resetStatistik();
+  assert.equal(ambilStatistik().pesan, 0);
+
+  const simpan = process.env.OWNER_NUMBER;
+  try {
+    process.env.OWNER_NUMBER = '0812-3456-789';
+    assert.equal(jidOwner(), '628123456789@s.whatsapp.net');
+    assert.equal(pengirimAdalahOwner({ key: { remoteJid: '120@g.us', participant: '628123456789@s.whatsapp.net' } }), true);
+    assert.equal(pengirimAdalahOwner({ key: { remoteJid: '628123456789@s.whatsapp.net' } }), true, 'chat pribadi owner (tanpa participant)');
+    assert.equal(pengirimAdalahOwner({ key: { remoteJid: '120@g.us', participant: '628999@s.whatsapp.net' } }), false);
+  } finally {
+    if (simpan === undefined) delete process.env.OWNER_NUMBER; else process.env.OWNER_NUMBER = simpan;
+  }
+  assert.equal(pengirimAdalahOwner({ key: { remoteJid: '628123@s.whatsapp.net' } }), false, 'tanpa OWNER_NUMBER tidak ada owner');
+});
+
+test('handler: urutan tahap, short-circuit di true, fromMe dilewati, abaikan menghentikan batch', async () => {
+  resetStatistik();
+  const urutan = [];
+  const buatDeps = (namaMenang) => {
+    const deps = { prosesSebutanAFK: async () => { urutan.push('prosesSebutanAFK'); return false; } };
+    for (const n of ['prosesGrup', 'prosesMenuPrivat', 'prosesStiker', 'prosesVideoLirik', 'prosesDownloader', 'prosesAI', 'prosesMediaEfek', 'prosesBroadcast', 'prosesGames', 'prosesJarvis', 'prosesSpam']) {
+      deps[n] = async () => { urutan.push(n); return n === namaMenang; };
+    }
+    return deps;
+  };
+  const sock = sockPalsu();
+  const msg = { key: { remoteJid: '628123@s.whatsapp.net' }, message: { conversation: 'halo' } };
+  await prosesBatchPesan(sock, [msg], () => {}, buatDeps('prosesStiker'));
+  assert.deepEqual(urutan, ['prosesGrup', 'prosesMenuPrivat', 'prosesStiker']);
+  assert.equal(ambilStatistik().pesan, 1);
+
+  urutan.length = 0;
+  await prosesBatchPesan(sock, [msg], () => {}, buatDeps('prosesJarvis'));
+  assert.ok(urutan.indexOf('prosesSebutanAFK') > urutan.indexOf('prosesBroadcast'), 'cek AFK setelah broadcast');
+  assert.ok(urutan.indexOf('prosesSebutanAFK') < urutan.indexOf('prosesGames'), 'cek AFK sebelum games');
+  assert.equal(urutan.at(-1), 'prosesJarvis');
+
+  urutan.length = 0;
+  const msgMe = { key: { remoteJid: '628123@s.whatsapp.net', fromMe: true }, message: { conversation: 'halo' } };
+  await prosesBatchPesan(sock, [msgMe], () => {}, buatDeps('prosesJarvis'));
+  assert.deepEqual(urutan, [], 'pesan sendiri dilewati');
+
+  urutan.length = 0;
+  await prosesBatchPesan(sock, [msg], () => {}, { ...buatDeps('prosesJarvis'), abaikan: () => true });
+  assert.deepEqual(urutan, [], 'abaikan menghentikan batch lama');
+  resetStatistik();
+});
+
+test('games: uraiDurasiRemind, acak kata & soal math konsisten', () => {
+  assert.deepEqual(uraiDurasiRemind('30m matikan kompor'), { ms: 30 * 60000, teks: 'matikan kompor' });
+  assert.equal(uraiDurasiRemind('45dtk ambil jemuran').ms, 45000);
+  assert.equal(uraiDurasiRemind('2j rapat').ms, 2 * 3600000);
+  assert.equal(uraiDurasiRemind('1 hari vitamin').ms, 86400000);
+  assert.equal(uraiDurasiRemind('besok pagi'), null);
+
+  const acak = acakKata('komputer');
+  assert.equal([...String(acak)].sort().join(''), [...'komputer'].sort().join(''));
+  assert.notEqual(acak, 'komputer');
+
+  for (let i = 0; i < 30; i++) {
+    const s = soalMath();
+    assert.match(s.teks, /^[\d ×+÷− ]+$/);
+    assert.ok(Number.isFinite(Number(s.jawaban)));
+    // Verifikasi balik: ekspresi aman dievaluasi manual per operator.
+    const ope = /(\d+) ([+×÷−]) (\d+)/.exec(s.teks);
+    const [a, op, b] = [Number(ope[1]), ope[2], Number(ope[3])];
+    const hasil = op === '+' ? a + b : op === '×' ? a * b : op === '÷' ? a / b : a - b;
+    assert.equal(hasil, Number(s.jawaban));
+  }
+});
+
+test('games: tebakkata mulai -> jawaban benar -> skor persisten & leaderboard', async () => {
+  gameAktif.clear(); statusAFK.clear(); daftarRemind.clear();
+  const grup = '888001@g.us';
+  const sender = '628111@s.whatsapp.net';
+  const sock = sockPalsu();
+  assert.equal(await prosesGames(sock, msgGrupUji(grup, sender, '.tebakkata'), () => {}), true);
+  assert.match(sock.sent.at(-1).payload.text, /TEBAK KATA/);
+  const sesi = gameAktif.get(grup);
+  assert.ok(sesi, 'game aktif tersimpan');
+  // Mulai game kedua selagi aktif -> ditolak halus (tidak menimpa).
+  assert.equal(await prosesGames(sock, msgGrupUji(grup, sender, '.math'), () => {}), true);
+  assert.equal(gameAktif.get(grup).jenis, 'tebakkata');
+
+  assert.equal(await prosesGames(sock, msgGrupUji(grup, sender, sesi.jawabanTampil), () => {}), true);
+  assert.match(sock.sent.at(-1).payload.text, /Benar!/);
+  assert.equal(gameAktif.has(grup), false);
+  assert.equal(getG(grup).skor_game[sender], 15, 'skor +15 tersimpan di groups_config');
+
+  assert.equal(await prosesGames(sock, msgGrupUji(grup, sender, '.leaderboard'), () => {}), true);
+  assert.match(sock.sent.at(-1).payload.text, /Leaderboard/);
+  assert.equal(await prosesGames(sock, msgGrupUji(grup, sender, '.skorku'), () => {}), true);
+  assert.match(sock.sent.at(-1).payload.text, /15 poin/);
+});
+
+test('games: family100 jawaban unik berpoin, dobel ditolak halus, selesai saat habis', async () => {
+  gameAktif.clear();
+  const grup = '888002@g.us';
+  const a = '628111@s.whatsapp.net';
+  const b = '628222@s.whatsapp.net';
+  const sock = sockPalsu();
+  gameAktif.set(grup, { jenis: 'family100', soal: 'Di dapur?', jawaban: ['kompor', 'panci'], sudahDitebak: new Set(), startedBy: a, timer: null });
+  assert.equal(await prosesGames(sock, msgGrupUji(grup, a, 'kompor'), () => {}), true);
+  assert.match(sock.sent.at(-1).payload.text, /Benar!/);
+  assert.equal(await prosesGames(sock, msgGrupUji(grup, b, 'kompor'), () => {}), true);
+  assert.match(sock.sent.at(-1).payload.text, /sudah ditebak/);
+  assert.equal(await prosesGames(sock, msgGrupUji(grup, b, 'panci'), () => {}), true);
+  assert.match(sock.sent.at(-1).payload.text, /SELESAI/);
+  assert.equal(getG(grup).skor_game[a], 5);
+  assert.equal(getG(grup).skor_game[b], 5);
+  assert.equal(gameAktif.has(grup), false);
+});
+
+test('afk: pasang, notif saat di-mention (throttle), batal otomatis saat kirim pesan', async () => {
+  statusAFK.clear();
+  const grup = '888003@g.us';
+  const orang = '628111@s.whatsapp.net';
+  const sock = sockPalsu();
+  assert.equal(await prosesGames(sock, msgGrupUji(grup, orang, '.afk sedang makan'), () => {}), true);
+  assert.ok(ambilAFK(grup, orang));
+
+  const msgMention = msgGrupUji(grup, '628222@s.whatsapp.net', 'halo @628111', [orang]);
+  assert.equal(await prosesSebutanAFK(sock, msgMention, () => {}), true);
+  assert.match(sock.sent.at(-1).payload.text, /sedang AFK/);
+  assert.equal(await prosesSebutanAFK(sock, msgMention, () => {}), false, 'notif kedua dalam 60 dtk ditahan');
+
+  // Orang AFK kirim pesan biasa -> batal otomatis.
+  assert.equal(await prosesGames(sock, msgGrupUji(grup, orang, 'halo lagi'), () => {}), false);
+  assert.equal(ambilAFK(grup, orang), null);
+
+  assert.equal(await prosesGames(sock, msgGrupUji(grup, orang, '.afk'), () => {}), true);
+  assert.equal(await prosesGames(sock, msgGrupUji(grup, orang, '.afk off'), () => {}), true);
+  assert.equal(ambilAFK(grup, orang), null);
+});
+
+test('remind: timer menyala ke chat asal; cancelremind membatalkan', async (t) => {
+  daftarRemind.clear();
+  const terkirim = [];
+  const sock = { sendMessage: async (jid, payload) => { terkirim.push({ jid, payload }); return {}; } };
+  const grup = '888004@g.us';
+  const sender = '628111@s.whatsapp.net';
+  const id = buatRemind(sock, grup, sender, 'matikan kompor', 40);
+  assert.ok(daftarRemind.has(id));
+  await new Promise((r) => setTimeout(r, 110));
+  assert.equal(terkirim.length, 1);
+  assert.match(terkirim[0].payload.text, /matikan kompor/);
+  assert.equal(daftarRemind.has(id), false, 'remind terhapus setelah menyala');
+
+  const id2 = buatRemind(sock, grup, sender, 'tidak jadi', 60000);
+  const sock2 = sockPalsu();
+  assert.equal(await prosesGames(sock2, msgGrupUji(grup, sender, '.cancelremind ' + id2), () => {}), true);
+  assert.match(sock2.sent.at(-1).payload.text, /dibatalkan/);
+  assert.equal(daftarRemind.has(id2), false);
+
+  const sock3 = sockPalsu();
+  assert.equal(await prosesGames(sock3, msgGrupUji(grup, sender, '.remind 30m matikan kompor'), () => {}), true);
+  assert.match(sock3.sent.at(-1).payload.text, /Pengingat diatur/);
+  daftarRemind.clear();
+});
+
+test('salat: ambil jadwal via fetch palsu & format teks Kemenag', async () => {
+  const fetchPalsu = async (url) => {
+    assert.match(url, /timingsByCity/);
+    assert.match(url, /method=20/);
+    return {
+      data: {
+        timings: { Imsak: '04:30:00', Fajr: '04:40:00', Sunrise: '05:55:00', Dhuhr: '11:50:00', Asr: '15:10:00', Maghrib: '17:45:00', Isha: '19:00:00' },
+        date: { gregorian: { date: '07-12-2026' }, hijri: { day: '26', month: { en: 'Jumada al-thani' }, year: '1448' } }
+      }
+    };
+  };
+  const hasil = await ambilJadwalSalat('Bandung', { fetchJsonGet: fetchPalsu });
+  const teks = teksJadwalSalat(hasil);
+  assert.match(teks, /Jadwal Salat Bandung/);
+  assert.match(teks, /Maghrib/);
+  assert.match(teks, /17:45/);
+
+  const sock = sockPalsu();
+  const msg = { key: { remoteJid: '888005@g.us', participant: '628111@s.whatsapp.net' }, message: { conversation: '.salat Bandung' } };
+  assert.equal(await prosesGames(sock, msg, () => {}, { fetchJsonGet: fetchPalsu }), true);
+  assert.match(sock.sent.at(-1).payload.text, /Subuh/);
+});
+
+test('media efek: parsing meme/efek audio, bungkus teks & filter drawtext', () => {
+  assert.deepEqual(uraiMeme('!meme Senin | Libur'), { atas: 'SENIN', bawah: 'LIBUR' });
+  assert.deepEqual(uraiMeme('.meme satu baris saja'), { atas: 'SATU BARIS SAJA', bawah: '' });
+  assert.equal(uraiMeme('!memes'), null);
+  assert.equal(uraiEfekAudio('!nightcore').label, 'Nightcore');
+  assert.match(uraiEfekAudio('.bass').filter(44100), /bass=g=20/);
+  assert.match(uraiEfekAudio('!chipmunk').filter(48000), /atempo=0\.667/);
+
+  assert.deepEqual(bungkusTeksMeme('satu dua tiga empat', 7), ['satu', 'dua', 'tiga', 'empat']);
+  assert.deepEqual(bungkusTeksMeme('satu dua tiga empat', 9), ['satu dua', 'tiga', 'empat']);
+  const filter = bangunFilterMeme({ lebar: 640, tinggi: 640, atas: 'ATAS', bawah: 'BAWAH PANJANG SEKALI', font: null });
+  assert.match(filter, /drawtext=/);
+  assert.match(filter, /expansion=none/);
+  assert.match(filter, /fontcolor=white/);
+  assert.match(filter, /fontcolor=black/);
+});
+
+test('broadcast: hanya owner, kirim ke semua grup, jadwal harian dibuat/dilihat/dihapus', async () => {
+  jadwalBroadcast.clear();
+  const daftarGrup = async () => ['111@g.us', '222@g.us'];
+  const depsOwner = { adalahOwner: () => true, daftarGrup, tanpaDelay: true };
+  const depsBukan = { adalahOwner: () => false, daftarGrup, tanpaDelay: true };
+  const buatMsg = (conversation, jid = '628123456789@s.whatsapp.net') => ({ key: { remoteJid: jid }, message: { conversation } });
+
+  const sockTolak = sockPalsu();
+  assert.equal(await prosesBroadcast(sockTolak, buatMsg('.bcgc pengumuman'), () => {}, depsBukan), true);
+  assert.match(sockTolak.sent.at(-1).payload.text, /hanya untuk \*Owner bot\*/);
+
+  const sock = sockPalsu();
+  assert.equal(await prosesBroadcast(sock, buatMsg('.bcgc pengumuman pertama'), () => {}, depsOwner), true);
+  const keGrup = sock.sent.filter((s) => s.jid.endsWith('@g.us') && /BROADCAST OWNER/.test(s.payload.text || ''));
+  assert.equal(keGrup.length, 2);
+  assert.match(sock.sent.at(-1).payload.text, /2\/2.*berhasil/);
+
+  assert.equal(await prosesBroadcast(sock, buatMsg('.jadwalbc 07:00 selamat pagi'), () => {}, depsOwner), true);
+  assert.match(sock.sent.at(-1).payload.text, /Jadwal broadcast #\d+ diatur/);
+  assert.equal(jadwalBroadcast.size, 1);
+  assert.equal(await prosesBroadcast(sock, buatMsg('.jadwalbclist'), () => {}, depsOwner), true);
+  assert.match(sock.sent.at(-1).payload.text, /07:00/);
+  const idJadwal = [...jadwalBroadcast.keys()][0];
+  assert.equal(await prosesBroadcast(sock, buatMsg('.jadwalbchapus ' + idJadwal), () => {}, depsOwner), true);
+  assert.equal(jadwalBroadcast.size, 0);
+
+  assert.equal(validasiJam('7:05'), '07:05');
+  assert.equal(validasiJam('25:00'), null);
+  const sekarang = new Date();
+  const hhmm = String(sekarang.getHours()).padStart(2, '0') + ':' + String(sekarang.getMinutes()).padStart(2, '0');
+  assert.equal(jadwalJatuh({ jam: hhmm, terakhirKirim: '' }, sekarang), true);
+  assert.equal(jadwalJatuh({ jam: hhmm, terakhirKirim: tglLokal(sekarang) }, sekarang), false, 'sekali sehari saja');
+  jadwalBroadcast.clear();
+});
+
+test('log owner: kirimLogKeOwner & deteksi bot masuk/keluar grup', async () => {
+  const simpan = process.env.OWNER_NUMBER;
+  try {
+    process.env.OWNER_NUMBER = '08123456789';
+    const sock = sockGrupWA();
+    assert.equal(await kirimLogKeOwner(sock, 'uji log'), true);
+    assert.equal(sock.sent.at(-1).jid, '628123456789@s.whatsapp.net');
+    assert.match(sock.sent.at(-1).payload.text, /LOG BOT/);
+
+    const sebelum = sock.sent.length;
+    assert.equal(await logPerubahanKeanggotaanBot(sock, { id: JID_GRUP_UJI, participants: ['628222@s.whatsapp.net'], action: 'add', author: '628111@s.whatsapp.net' }, () => {}), false, 'bukan bot sendiri -> tidak dilog');
+    assert.equal(sock.sent.length, sebelum);
+    assert.equal(await logPerubahanKeanggotaanBot(sock, { id: JID_GRUP_UJI, participants: ['628999@s.whatsapp.net'], action: 'add', author: '628111@s.whatsapp.net' }, () => {}), true);
+    assert.match(sock.sent.at(-1).payload.text, /dimasukkan/);
+    assert.equal(await logPerubahanKeanggotaanBot(sock, { id: JID_GRUP_UJI, participants: [{ id: '628999:2@s.whatsapp.net' }], action: 'remove', author: '628100@s.whatsapp.net' }, () => {}), true);
+    assert.match(sock.sent.at(-1).payload.text, /DIKELUARKAN/);
+    assert.equal(digitPesertaBaris({ phoneNumber: '628111@s.whatsapp.net' }), '628111');
+  } finally {
+    if (simpan === undefined) delete process.env.OWNER_NUMBER; else process.env.OWNER_NUMBER = simpan;
+  }
+});
+
+test('expired: grupSudahExpired/teksStatusExpired & .setexpired/.cehexpired via chat', async () => {
+  const kemarin = new Date(); kemarin.setDate(kemarin.getDate() - 1);
+  const besok = new Date(); besok.setDate(besok.getDate() + 1);
+  assert.equal(grupSudahExpired({ expired_date: tglLokal(kemarin) }), true);
+  assert.equal(grupSudahExpired({ expired_date: tglLokal(besok) }), false);
+  assert.equal(grupSudahExpired({ expired_date: '' }), false);
+  assert.equal(grupSudahExpired({ expired_date: 'bukan-tanggal' }), false);
+  assert.match(teksStatusExpired({ expired_date: tglLokal(besok) }), /sisa \d+ hari/);
+  assert.match(teksStatusExpired({ expired_date: '' }), /permanen/);
+
+  updG(JID_GRUP_UJI, { expired_date: '' });
+  const rSet = await jalankanGrup(sockGrupWA(), '.setexpired 2099-01-01');
+  assert.match(rSet.terakhir.payload.text, /Masa aktif grup diatur sampai/);
+  assert.equal(getG(JID_GRUP_UJI).expired_date, '2099-01-01');
+  const rCek = await jalankanGrup(sockGrupWA(), '.cehexpired');
+  assert.match(rCek.terakhir.payload.text, /2099-01-01/);
+  const rInfo = await jalankanGrup(sockGrupWA(), '.infogrup');
+  assert.match(rInfo.terakhir.payload.text, /Masa Aktif/);
+  assert.match(rInfo.terakhir.payload.text, /2099-01-01/);
+  const rFormat = await jalankanGrup(sockGrupWA(), '.setexpired 01-01-2099');
+  assert.match(rFormat.terakhir.payload.text, /Format:/);
+  await jalankanGrup(sockGrupWA(), '.setexpired off');
+  assert.equal(getG(JID_GRUP_UJI).expired_date, '');
+});
+
+test('expired: pesan di grup habis masa aktif -> bot pamit lalu keluar', async () => {
+  const kemarin = new Date(); kemarin.setDate(kemarin.getDate() - 2);
+  const grupBaru = '120363888777@g.us';
+  updG(grupBaru, { expired_date: tglLokal(kemarin), is_allowed: true });
+  let keluarKe = null;
+  const sock = sockGrupWA({ groupLeave: async (jid) => { keluarKe = jid; } });
+  invalidasiMetadataGrup(grupBaru);
+  const msg = {
+    key: { remoteJid: grupBaru, participant: '628222@s.whatsapp.net', id: 'EXP-UJI-1' },
+    message: { conversation: 'halo bot' }
+  };
+  assert.equal(await prosesGrup(sock, msg, () => {}), true);
+  assert.equal(keluarKe, grupBaru);
+  assert.ok(sock.sent.some((s) => /Masa aktif bot di grup ini berakhir/.test(s.payload.text || '')));
 });
