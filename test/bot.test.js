@@ -10,7 +10,7 @@ process.env.WA_GROUPS_CONFIG = path.join(os.tmpdir(), 'wa-bot-test-groups-' + pr
 process.env.WA_RATE_LIMIT_MS = '0';
 try { fs.unlinkSync(process.env.WA_GROUPS_CONFIG); } catch (_) {}
 
-const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, pengirimAdalahOwner, jidOwner, peranPengguna, punyaAksesPremium } = require('../util');
+const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, pengirimAdalahOwner, jidOwner, peranPengguna, punyaAksesPremium } = require('../util');
 const { uraiEnv, muatEnv } = require('../env');
 const { kirimPesanAman } = require('../opsi1_pesan');
 const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
@@ -120,6 +120,18 @@ test('sesiSudahLogin: creds.me tersimpan = sudah login walau registered=false', 
   assert.equal(sesiSudahLogin({}), false);
   assert.equal(sesiSudahLogin(null), false);
   assert.equal(sesiSudahLogin(undefined), false);
+});
+
+test('sudahTerhubungWA: hanya status ONLINE (termasuk Cloud API) yang membuka semua opsi', () => {
+  assert.equal(sudahTerhubungWA('ONLINE ✅'), true);
+  assert.equal(sudahTerhubungWA('ONLINE (WhatsApp Cloud API) ✅'), true);
+  assert.equal(sudahTerhubungWA('BELUM TERHUBUNG (perangkat belum ditautkan)'), false);
+  assert.equal(sudahTerhubungWA('Menghubungkan di latar belakang...'), false);
+  assert.equal(sudahTerhubungWA('Terputus (menyambung ulang dalam 4 dtk...)'), false);
+  assert.equal(sudahTerhubungWA('SESI BERAKHIR (logout) — pilih [6] untuk login ulang'), false);
+  assert.equal(sudahTerhubungWA(''), false);
+  assert.equal(sudahTerhubungWA(null), false);
+  assert.equal(sudahTerhubungWA(undefined), false);
 });
 
 test('kalkulator aman: aritmetika, fungsi, dan input berbahaya ditolak', () => {
