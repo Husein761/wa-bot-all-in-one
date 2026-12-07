@@ -88,29 +88,44 @@ cp .env.example .env
 `.env` sudah masuk `.gitignore` dan tidak pernah ter-commit. Variabel penting: `WA_CLOUD_PHONE_ID` + `WA_CLOUD_TOKEN` (bila keduanya terisi bot langsung ONLINE via Cloud API tanpa menu login), `OWNER_NUMBER` (nomor owner bot — khusus dia yang bisa `.bcgc`/jadwal broadcast, dan menerima log bot masuk/keluar grup & sesi logout ke chat pribadi), `WA_RATE_LIMIT_MS` (jeda perintah berat per pengguna, default 4000 — perintah `!s`/`!a`/`!vl`/`!tt`/`!ig`/`!yt`/`.ai` yang valid saja yang dihitung; `0` = mati), `GEMINI_API_KEY`/`OPENAI_API_KEY` (+ `GEMINI_MODEL`/`OPENAI_MODEL`), `YTDLP_PATH`/`DOWNLOADER_MAKS_MB`, `WA_BACKUP_OTOMATIS=1` (backup zip otomatis sekali saat start), `MODERATOR_NUMBERS` (staff premium tanpa rate limit; broadcast tetap owner), dan `WA_DASHBOARD`/`WA_DASHBOARD_PORT`/`WA_DASHBOARD_HOST`/`WA_DASHBOARD_TOKEN` untuk web dashboard (menu terminal [12], default bind `127.0.0.1:3000`).
 
 ## 📱 APK Android (background service)
-Versi Android asli ada di [`android-app/`](android-app/README.md): bot Node.js dibundel ke dalam APK (binary Node ARM64 dipin versi + checksum SHA-256) dan dijalankan **Foreground Service** — bot jalan di latar belakang (termasuk saat layar mati), tetap hidup setelah aplikasi ditutup, dan menyala lagi otomatis setelah HP reboot bila terakhir ditekan **Mulai Bot**.
 
-**Unduh APK jadi (tanpa build):** dari halaman **[Releases](https://github.com/Husein761/wa-bot-all-in-one/releases)** ambil **`wa-bot-terminal.apk`** di rilis terbaru — saat ini [`v1.9.0-android2`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.9.0-android2) (±136 MB, **universal semua perangkat**: ARM64 + ARM 32-bit + x86_64, Android 7.0+, debug-signed). Cukup ketuk file APK dari file manager lalu install — **tanpa ADB** (izinkan install dari sumber tak dikenal sekali saja bila Android meminta), atau via USB:
+Bot yang sama bisa berjalan **di dalam HP Android** lewat APK — bukan lewat Termux/server. Di dalam APK sudah terbundel runtime Node.js, lalu bot dijalankan oleh **Foreground Service**: bot tetap hidup di latar belakang (termasuk saat layar mati dan setelah aplikasi ditutup), ada notifikasi “WA Bot Terminal berjalan” selama bot aktif, dan bot menyala lagi **otomatis setelah HP reboot** bila terakhir ditekan **Mulai Bot**.
+
+> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.9.0-android2`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.9.0-android2).
+
+### Unduh & install (cara paling mudah, tanpa build)
+
+1. Buka halaman **[Releases](https://github.com/Husein761/wa-bot-all-in-one/releases)**.
+2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.9.0-android2`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.9.0-android2) (±136 MB).
+3. Ketuk file APK dari file manager → **Install**. Bila Android meminta izin “install dari sumber tak dikenal”, izinkan sekali untuk aplikasi file manager kamu (ini pengaturan standar Android untuk semua APK di luar Play Store).
+
+APK ini **universal — satu file untuk semua perangkat**:
+
+- Semua jenis CPU: **ARM64** (HP modern), **ARM 32-bit** (HP lama), **x86_64** (emulator) — Android memilih binary yang cocok sendiri saat install, jadi tidak ada lagi error “tidak cocok dengan perangkat”.
+- **Android 7.0 ke atas** (API 24+).
+- Ditandatangani debug key, jadi bisa langsung diinstall (bukan dari Play Store).
+
+Via USB bila perlu:
 
 ```bash
 adb install -r wa-bot-terminal.apk
 ```
 
-Buka aplikasi → **Mulai Bot** → setup login lewat kolom input di layar (kirim `1` untuk QR yang tampil di log, atau `2` lalu nomor bot untuk pairing). Setelah terhubung, tutup aplikasi — bot tetap berjalan (ada notifikasi “WA Bot Terminal berjalan”; Stop dari sana atau tombol Stop di aplikasi). **Update APK cukup install menimpa** — sesi WhatsApp & konfigurasi bot tidak hilang.
+### Cara pakai pertama kali
 
-**Build sendiri** (butuh JDK 17+ & internet saat pertama kali):
+1. Buka aplikasi **WA Bot Terminal** → tekan **Mulai Bot**.
+2. Di layar log akan muncul pilihan metode login bot — ketik di kolom input bawah:
+   - `1` → QR code tampil di log (scan pakai WhatsApp di HP lain), atau
+   - `2` → lalu kirim nomor bot (awalan `62…`) untuk pairing code 8 digit.
+3. Setelah terhubung, tutup aplikasi — **bot tetap berjalan di latar belakang**. Berhentikan dari tombol **Stop** di aplikasi atau dari notifikasi yang sedang tampil.
+4. **Update ke versi baru cukup install menimpa** file APK baru — sesi WhatsApp & konfigurasi bot tidak hilang.
 
-```bash
-bash scripts/buat-apk.sh        # -> dist/wa-bot-terminal.apk
-adb install -r dist/wa-bot-terminal.apk
-```
+### Batasan v1
 
-Batasan v1:
-- **Satu APK universal untuk semua perangkat** (ARM64-v8a, armeabi-v7a/32-bit, x86_64/emulator; Android 7.0/API 24+) — tidak ada lagi gagal install karena beda arsitektur CPU.
-- **ffmpeg, yt-dlp, whisper & ghostscript tidak dibundel** — fitur yang membutuhkannya (stiker animasi/video lirik/meme/removebg/efek audio, downloader, kartu profil gambar, `.transkrip`, `.komprespdf`) membalas pesan “belum terinstall” atau fallback teks di dalam bot; fitur teks & grup berjalan normal.
-- Di ROM tertentu (Xiaomi/Oppo/Vivo/dll) aplikasi harus **dikecualikan dari penghemat baterai** dan diizinkan autostart, kalau tidak ROM akan membunuh service di latar belakang.
+- **ffmpeg, yt-dlp, whisper & ghostscript tidak ikut dibundel.** Akibatnya fitur yang membutuhkannya — stiker animasi & video lirik, downloader `!tt/!ig/!yt`, meme/removebg/efek audio, kartu profil bergambar, `.transkrip`, `.komprespdf` — akan membalas pesan “belum terinstall” atau memakai versi teks di dalam bot. Semua fitur teks & grup (panel, games, RPG, AI chat, broadcast, jadwal, dll) berjalan normal.
+- Di beberapa merek HP (Xiaomi/Oppo/Vivo/dll) aplikasi harus **dikecualikan dari penghemat baterai** dan **diizinkan autostart** di Pengaturan, kalau tidak sistem akan mematikan bot di latar belakang.
 
-> ⚠️ **Aturan wajib:** **APK selalu mengikuti versi tools.** Setiap update bot (tools) wajib disertai bump versi APK di `android-app/app/build.gradle`, build ulang, dan rilis GitHub baru — APK yang tertinggal berarti bot di HP menjalankan kode lama. Detail: [`android-app/README.md`](android-app/README.md).
+> ⚠️ **Aturan wajib:** **APK selalu mengikuti versi tools.** Setiap update bot wajib disertai build APK baru + rilis GitHub baru — APK yang tertinggal versinya berarti bot di HP menjalankan kode lama.
 
 ## 🐳 Deployment 24/7 (PM2 / Docker)
 - **PM2:** `npm i -g pm2 && pm2 start ecosystem.config.js && pm2 save` — autorestart dengan backoff anti-loop crash; log via `pm2 logs wa-bot-terminal`.
