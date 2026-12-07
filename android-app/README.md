@@ -40,10 +40,11 @@ saat APK diperbarui, `groups_config.json` & folder hasil **tidak** ditimpa.
 ## Pemakaian pertama
 
 1. Buka aplikasi → **Mulai Bot**.
-2. Di log akan muncul prompt bot. Kirim lewat kolom input di bawah:
+2. Di log akan muncul menu opsi tanpa WhatsApp (perangkat belum terhubung). Kirim lewat kolom input di bawah: `6` lalu `4` untuk menghubungkan perangkat, lalu:
    - `1` → QR code tampil di log (scan pakai WhatsApp di HP lain), atau
    - `2` → lalu kirim nomor bot (awalan 62) untuk pairing code 8 digit.
-   - Headless env juga didukung botnya: `WA_BOT_AKUN`, `WA_BOT_METODE=1|2`, `WA_BOT_PAIRING_NUMBER`.
+   - Setelah terhubung (ONLINE), semua opsi menu terbuka otomatis.
+   - Headless env juga didukung botnya: `WA_BOT_AKUN`, `WA_BOT_METODE=1|2` (langsung menyambung di latar belakang tanpa langkah `6`→`4` di atas), `WA_BOT_PAIRING_NUMBER`.
 3. Setelah terhubung, tutup aplikasi — bot tetap jalan (notifikasi "WA Bot Terminal berjalan").
    Stop dari tombol notifikasi / tombol Stop di aplikasi.
 

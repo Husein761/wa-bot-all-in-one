@@ -138,8 +138,9 @@ Android 7+): salin wa-bot-terminal.apk ke HP lalu buka dari file manager
 (izinkan "install dari sumber tak dikenal" sekali saja bila diminta Android).
 Via USB bila mau: adb install -r dist/wa-bot-terminal.apk
 
-Lalu: buka aplikasi "WA Bot Terminal" -> Mulai Bot -> setup login via kolom input di layar
-(1 = scan QR tampil di log / 2 = pairing). Bot berjalan di latar belakang dan
+Lalu: buka aplikasi "WA Bot Terminal" -> Mulai Bot -> di log muncul menu tanpa WA;
+ketik 6 lalu 4 untuk menghubungkan perangkat (1 = scan QR tampil di log / 2 = pairing).
+Setelah ONLINE semua opsi menu terbuka otomatis. Bot berjalan di latar belakang dan
 menyala lagi setelah reboot bila terakhir ditekan Mulai.
 Catatan: ffmpeg/yt-dlp tidak dibundel (fitur stiker/video/downloader menampilkan
 pesan install di dalam bot), sesi tersimpan di folder internal aplikasi.

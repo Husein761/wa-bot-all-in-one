@@ -16,7 +16,7 @@ Bot WhatsApp berbasis Node.js + [Baileys](https://github.com/WhiskeySockets/Bail
 | **[3] Manajemen Grup** | Atur per-grup: aktif/nonaktif, anti-link/channel/forward/virtex/spam/delete/toxic, batas warn, badwords, welcome & leave message, auto-terima permintaan gabung. Semua fitur detail (termasuk auto-kick per aturan) diatur lengkap lewat panel **`.panel`** di chat grup. Pengaturan grup WhatsApp ala [whatsapp-web.js](https://github.com/wwebjs/whatsapp-web.js) (padanan Baileys-nya): `.setmsgadmin/.setinfoadmin/.setaddadmin`, foto grup, `.creategroup/.joingroup/.listgroups`, multi-tambah/kick/promote/demote anggota — lihat tabel pemetaan di bawah. **Manajemen grup hanya bisa diakses untuk grup tempat bot sudah jadi admin**: menu terminal `[3]` hanya menampilkan grup bot-admin, dan di grup lain panel `.panel`, perintah manajemen, serta moderasi otomatis (hapus/warn/kick) nonaktif — bot tidak menumpuk warn yang tak bisa dieksekusi. Jadikan bot admin dulu (Info Grup → Anggota) agar grupnya muncul. Tool non-manajemen (`!s`/`!a`, Jarvis, `.spam`) tetap jalan di semua grup |
 | **[4] J.A.R.V.I.S** | Cek sistem, IP publik, Wikipedia (fallback pencarian), cuaca detail, kalkulator aman, QR code, waktu, terjemahan, konversi satuan |
 | **[5] Spam** | Spam pesan terkontrol ke nomor/grup: mode 1 pesan sama atau mode 2 bergilir dari daftar, dukungan variasi acak `{halo|hai|hei}`, delay acak anti-banned (min 2 dtk), maks 100×, wajib konfirmasi ketik `YA`. Hanya mode QR/Pairing (bukan Cloud API); `Ctrl+C` sekali menghentikan spam tanpa mematikan bot, `Ctrl+C` lagi keluar bersih |
-| **[6] Ganti/Tambah/Hapus Akun** | Sub-menu multi-akun: `[1]` ganti ke akun yang sudah ada, `[2]` tambah akun baru, `[3]` **hapus akun permanen** (wajib ketik nama akun untuk konfirmasi; menghapus akun aktif otomatis menutup sesi lalu meminta pilih akun lain/buat baru) |
+| **[6] Ganti/Tambah/Hapus Akun** | Sub-menu multi-akun: `[1]` ganti ke akun yang sudah ada, `[2]` tambah akun baru, `[3]` **hapus akun permanen** (wajib ketik nama akun untuk konfirmasi; menghapus akun aktif otomatis menutup sesi lalu meminta pilih akun lain/buat baru), `[4]` **hubungkan perangkat** akun aktif (QR/Pairing/Cloud API — hanya tampil saat belum terhubung). Sebelum perangkat terhubung, menu terminal otomatis hanya menampilkan opsi tanpa WhatsApp (`[2][4][6][8][9][10][11][12][13]`); begitu ONLINE semua opsi terbuka otomatis |
 | **[7]/[0]** | Refresh status / keluar |
 | **[8] Tools Bonus** | Waktu WIB/WITA/WIT, ping internet, Base64 encode/decode, terjemahan, konversi satuan/suhu, fakta acak, quote, info IP (ISP/kota/negara) — semua tanpa API key |
 | **[9] ADB Console** | Kontrol perangkat **milik sendiri** lewat ADB resmi (`adb`): daftar perangkat authorized, info, screenshot, install APK, push/pull file, shell, uninstall paket, reboot. **Hanya dari terminal lokal** (tidak bisa dipicu lewat chat WA), perangkat harus mengaktifkan USB/WiFi debugging & mengetuk "Izinkan" di perangkat itu. Ini **bukan** RAT/APK implant — tidak ada APK yang dibuat/disuntikkan |
@@ -73,14 +73,14 @@ npm start          # atau: node terminal.js
 Token Cloud API bisa didapat dari: [Meta for Developers — WhatsApp Cloud API](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started) (resmi), atau gateway pihak ketiga [Fonnte](https://fonnte.com/) / [Wablas](https://wablas.com/).
 
 ### Login (3 metode)
-1. Pilih/buat profil sesi (nama tanpa spasi, misal `akun_utama`), lalu pilih metode tautan:
+1. Pilih/buat profil sesi (nama tanpa spasi, misal `akun_utama`). Bila perangkat belum terhubung, terminal **langsung menampilkan menu opsi tanpa WhatsApp** (`[2][4][6][8][9][10][11][12][13]` — opsi WA `[1][3][5]` tersembunyi) dan soket WA belum dibuat. Hubungkan perangkat kapan pun lewat **[6] → [4] Hubungkan perangkat**, lalu pilih metode tautan:
    - **`1`** — Scan QR code di terminal
    - **`2`** — Pairing code: masukkan nomor (awalan `62…`), lalu input 8 digit kode di WA → *Perangkat Tertaut → Tautkan dengan nomor telepon saja*
    - **`3`** — WhatsApp Business Cloud API: masukkan Phone Number ID & Access Token dari Meta Developer
-2. Setelah terhubung status berubah menjadi **`ONLINE ✅`** dan menu 1–6 aktif (menu **[8] Tools Bonus**, **[9] ADB Console** & **[10] Video Lirik** juga bisa dipakai sebelum/sesudah login WA — render video bersifat lokal, hasilnya di folder `hasil_video/`).
+2. Setelah terhubung status berubah menjadi **`ONLINE ✅`** dan **semua opsi menu terbuka otomatis** pada tampilan berikutnya (`[1][3][5]` ikut tampil; nomor menu tidak berubah). Menu **[8] Tools Bonus**, **[9] ADB Console** & **[10] Video Lirik** bisa dipakai sebelum/sesudah login WA — render video bersifat lokal, hasilnya di folder `hasil_video/`. Selagi menunggu scan/pairing selesai pun menu tanpa WA tetap bisa dipakai. (Pengecualian: `WA_BOT_METODE=1|2` di env membuat bot langsung menyambung di latar belakang tanpa langkah [6] — tampilan menu tetap terbatas sampai ONLINE.)
 
 > Versi Graph API Cloud bisa diganti lewat env `WA_CLOUD_API_VERSION` (default `v21.0`), mis. `WA_CLOUD_API_VERSION=v23.0 npm start`. Nomor pairing & tujuan pesan dinormalisasi otomatis (awalan `08…` → `62…`) dan divalidasi 9–15 digit.
-3. **Auto-login:** sesi tersimpan di `~/wa-sesi-pribadi/<nama-profil>/` — jalankan berikutnya cukup `node terminal.js` dan pilih profil yang sama. Bila profil itu sesinya sudah tertaut (tersimpan `creds.me`), tampilan pilih metode / scan QR / pairing **tidak muncul lagi** — bot langsung masuk menu dan menyambung di latar belakang; tampilan hubungkan perangkat hanya untuk akun baru atau pairing yang belum selesai. Token Cloud API disimpan sebagai `api_config.json` di folder sesi tersebut; **jaga kerahasiaannya**.
+3. **Auto-login:** sesi tersimpan di `~/wa-sesi-pribadi/<nama-profil>/` — jalankan berikutnya cukup `node terminal.js` dan pilih profil yang sama. Bila profil itu sesinya sudah tertaut (tersimpan `creds.me`), tampilan pilih metode / scan QR / pairing **tidak muncul lagi** — bot langsung masuk menu dan menyambung di latar belakang. Akun baru / pairing yang belum selesai langsung masuk ke menu tanpa WA; pilih **[6] → [4]** untuk menautkannya. Token Cloud API disimpan sebagai `api_config.json` di folder sesi tersebut; **jaga kerahasiaannya**.
 
 ## 🔐 Konfigurasi `.env`
 Konfigurasi sensitif (token Cloud API, API key AI, nomor owner, batas rate-limit, dll) bisa ditaruh di file **`.env`** — bot memuatnya otomatis saat start via `env.js` (tanpa paket dotenv), dan variabel yang sudah ter-set di shell/PM2/Docker selalu menang. Salin contohnya lalu isi:
@@ -95,12 +95,12 @@ cp .env.example .env
 
 Bot yang sama bisa berjalan **di dalam HP Android** lewat APK — bukan lewat Termux/server. Di dalam APK sudah terbundel runtime Node.js, lalu bot dijalankan oleh **Foreground Service**: bot tetap hidup di latar belakang (termasuk saat layar mati dan setelah aplikasi ditutup), ada notifikasi “WA Bot Terminal berjalan” selama bot aktif, dan bot menyala lagi **otomatis setelah HP reboot** bila terakhir ditekan **Mulai Bot**.
 
-> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.10.0-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.0-android1).
+> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.10.1-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.1-android1).
 
 ### Unduh & install (cara paling mudah, tanpa build)
 
 1. Buka halaman **[Releases](https://github.com/Husein761/wa-bot-all-in-one/releases)**.
-2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.10.0-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.0-android1) (±136 MB).
+2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.10.1-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.1-android1) (±136 MB).
 3. Ketuk file APK dari file manager → **Install**. Bila Android meminta izin “install dari sumber tak dikenal”, izinkan sekali untuk aplikasi file manager kamu (ini pengaturan standar Android untuk semua APK di luar Play Store).
 
 APK ini **universal — satu file untuk semua perangkat**:
@@ -118,9 +118,10 @@ adb install -r wa-bot-terminal.apk
 ### Cara pakai pertama kali
 
 1. Buka aplikasi **WA Bot Terminal** → tekan **Mulai Bot**.
-2. Di layar log akan muncul pilihan metode login bot — ketik di kolom input bawah:
+2. Di layar log akan muncul menu opsi tanpa WhatsApp (perangkat belum terhubung). Ketik `6` lalu `4` untuk menghubungkan perangkat, lalu pilih metode login bot di kolom input bawah:
    - `1` → QR code tampil di log (scan pakai WhatsApp di HP lain), atau
    - `2` → lalu kirim nomor bot (awalan `62…`) untuk pairing code 8 digit.
+   Setelah terhubung (ONLINE), semua opsi menu terbuka otomatis. (Bila `WA_BOT_METODE=1|2` diset di env, bot langsung menyambung di latar belakang tanpa langkah ini.)
 3. Setelah terhubung, tutup aplikasi — **bot tetap berjalan di latar belakang**. Berhentikan dari tombol **Stop** di aplikasi atau dari notifikasi yang sedang tampil.
 4. **Update ke versi baru cukup install menimpa** file APK baru — sesi WhatsApp & konfigurasi bot tidak hilang.
 
@@ -173,6 +174,9 @@ Bot yang diaktifkan per-grup (`is_allowed`) akan: memoderasi pelanggaran yang ak
 npm run check   # validasi sintaks semua file JS
 npm test        # unit test (node --test) + npm run check
 ```
+
+## 📝 Changelog — v1.10.2
+- **Menu terminal kini sadar status koneksi (`terminal.js`, helper `sudahTerhubungWA` di `util.js`):** sebelum perangkat terhubung — termasuk saat menunggu scan/pairing, saat terputus, atau sesi berakhir — header menu otomatis hanya menampilkan opsi tanpa WA (`[2]` info stiker, `[4]` Jarvis, `[8]` Tools Bonus, `[9]` ADB, `[10]` Video Lirik, `[11]` Backup, `[12]` Dashboard, `[13]` OSINT, plus `[6]`), sedangkan opsi WA (`[1]` Kirim Pesan, `[3]` Manajemen Grup, `[5]` Spam) disembunyikan dan **terbuka otomatis** begitu `ONLINE` (nomor menu tidak berubah). Soket WA untuk akun yang belum tertaut kini **ditunda** sampai user memilih **[6] → [4] Hubungkan perangkat** (QR / Pairing / Cloud API) — tidak lagi memaksa pilih metode login di awal start — dan menu tanpa WA tetap bisa dipakai selagi menunggu scan/pairing; mengetik `[1]/[3]/[5]` selagi belum terhubung dibalas penunjuk ke `[6]`. `WA_BOT_METODE=1|2` di env tetap menyambung otomatis di latar belakang (headless/APK). **Build APK v1.10.2 menyusul** sesuai aturan versi repo.
 
 ## 📝 Changelog — v1.10.1
 - **OSINT kini jalan di mana pun, termasuk APK (`opsi20_osint.js`):** ditambahkan *scanner bawaan JS* (±45 platform utama — GitHub/GitLab/npm/PyPI/Reddit/Mastodon/Bluesky/YouTube/TikTok/Twitch/Steam/dll, dengan validator per-situs: API JSON 404, HTTP 404, penanda “tidak ditemukan” khas, dan status Error untuk situs yang memblokir bot) sebagai fallback otomatis bila binary Python `user-scanner` tidak terinstall. Di server yang memasang `user-scanner`, cakupan penuh 2.500+ platform tetap dipakai. Email pada mode bawaan diperiksa lewat Gravatar. APK v1.10.1 ikut diperbarui agar fitur ini ada di HP.

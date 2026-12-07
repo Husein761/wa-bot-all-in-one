@@ -10,8 +10,8 @@ android {
         applicationId = "id.husein761.wabotterminal"
         minSdk = 24
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.10.1-android1"
+        versionCode = 6
+        versionName = "1.10.2-android1"
 
         // Binary Node.js MULTI-ABI dibundel sebagai libwa_node.so di jniLibs
         // per-ABI (diunduh & diverifikasi checksum oleh scripts/buat-apk.sh)

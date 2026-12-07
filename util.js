@@ -136,6 +136,15 @@ function sesiSudahLogin(creds) {
   return Boolean(me.name && me.name !== '~');
 }
 
+// Perangkat dianggap terhubung bila status koneksi terminal ONLINE —
+// termasuk jalur WhatsApp Cloud API ('ONLINE (WhatsApp Cloud API) ✅').
+// Selama belum ONLINE (belum ditautkan / menunggu scan / terputus / sesi
+// berakhir) menu terminal hanya menampilkan opsi yang tidak butuh WA;
+// begitu ONLINE semua opsi terbuka otomatis pada tampilan menu berikutnya.
+function sudahTerhubungWA(statusBot) {
+  return String(statusBot || '').includes('ONLINE');
+}
+
 // --- Rate limiter per pengguna untuk perintah berat (!s/!a/!vl/downloader/AI)
 // Jeda dibaca dari WA_RATE_LIMIT_MS di process.env (default 4000 ms; 0 = mati)
 // — diisi dari .env/shell saat start, dan bisa dimatikan total di test (0).
@@ -230,4 +239,4 @@ function punyaAksesPremium(msg) {
   return peran === 'owner' || peran === 'moderator';
 }
 
-module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner, daftarModerator, nomorPengirim, peranPengguna, punyaAksesPremium };
+module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner, daftarModerator, nomorPengirim, peranPengguna, punyaAksesPremium };

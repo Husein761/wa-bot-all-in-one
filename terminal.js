@@ -27,7 +27,7 @@ const { buatServerDashboard } = require('./dashboard');
 const { jalankanMonitor } = require('./opsi19_monitor');
 const { execFile } = require('child_process');
 const { cekUserScanner, jalankanScanOsint, formatHasilOsint, validasiUsername, validasiEmail, TEKS_TANPA_SCANNER } = require('./opsi20_osint');
-const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, ambilStatistik } = require('./util');
+const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, ambilStatistik } = require('./util');
 
 // Redam log rutin libsignal ("Closing session" per sesi Signal) yang mengotori terminal.
 pasangFilterLogLibsignal();
@@ -71,6 +71,9 @@ let sudahPasangTimerExpired = false;
 let sudahPasangMonitor = false;
 let qrTerbaru = null;
 let serverDashboard = null;
+// Dipasang menu [6] "Hubungkan perangkat" agar start() langsung menjalankan
+// alur tautan (pilih metode + buat soket), bukan menunda ke menu tanpa WA.
+let paksaHubungkan = false;
 
 // Ctrl+C pertama saat spam berjalan = hentikan spam saja; tanpa spam = keluar bersih.
 async function tutupBersih(sinyal) {
@@ -159,19 +162,37 @@ function cetakHeader() {
   console.log(' Pembuat        : Husein761');
   console.log(' Instagram      : https://www.instagram.com/hsnn.2014/');
   console.log('----------------------------------------------------');
-  console.log(' [1] Opsi 1 : Kirim Pesan Berantai (Anti-Banned)');
-  console.log(' [2] Opsi 2 : Info & Status Stiker (!s & !a)');
-  console.log(' [3] Opsi 3 : Manajemen Grup Custom (Per-Grup)');
-  console.log(' [4] Opsi 4 : J.A.R.V.I.S Assistant & Tools (No Key)');
-  console.log(' [5] Opsi 5 : Spam Pesan Terkontrol (Delay Anti-Banned)');
-  console.log(' [6] Opsi 6 : Ganti / Tambah / Hapus Akun WhatsApp');
-  console.log(' [7] Refresh Status Koneksi');
-  console.log(' [8] Opsi 8 : Tools Bonus (Waktu, Terjemahan, Konversi, Base64, dll)');
-  console.log(' [9] Opsi 9 : ADB Console — perangkat sendiri via USB/WiFi debugging (lokal terminal)');
-  console.log(' [10] Opsi 10: Video Lirik Otomatis (OLED Code 9:16) — audio + LRC/teks -> MP4 (juga via WA: !vl)');
-  console.log(' [11] Opsi 11: Backup Sesi & Konfigurasi ke .zip (folder backup/)');
-  console.log(' [12] Opsi 12: Web Dashboard (browser) — nyala/matikan http://localhost:3000');
-  console.log(' [13] Opsi 13: OSINT Scanner (username/email, 2.500+ platform via user-scanner)');
+  if (!sudahTerhubungWA(statusBot)) {
+    // Belum menghubungkan perangkat: hanya opsi yang tidak butuh WhatsApp.
+    // Nomor menu tetap sama seperti tampilan penuh agar tidak berubah posisi
+    // begitu semua opsi terbuka otomatis setelah ONLINE.
+    console.log(' 📴 BELUM TERHUBUNG KE WHATSAPP — hanya opsi tanpa WA:');
+    console.log(' [2] Opsi 2 : Info & Status Stiker (!s & !a)');
+    console.log(' [4] Opsi 4 : J.A.R.V.I.S Assistant & Tools (No Key)');
+    console.log(' [6] Hubungkan Perangkat / Ganti Akun WhatsApp');
+    console.log(' [8] Opsi 8 : Tools Bonus (Waktu, Terjemahan, Konversi, Base64, dll)');
+    console.log(' [9] Opsi 9 : ADB Console — perangkat sendiri via USB/WiFi debugging (lokal terminal)');
+    console.log(' [10] Opsi 10: Video Lirik Otomatis (OLED Code 9:16) — audio + LRC/teks -> MP4 (file lokal, tanpa WA)');
+    console.log(' [11] Opsi 11: Backup Sesi & Konfigurasi ke .zip (folder backup/)');
+    console.log(' [12] Opsi 12: Web Dashboard (browser) — nyala/matikan http://localhost:3000');
+    console.log(' [13] Opsi 13: OSINT Scanner (username/email, 2.500+ platform via user-scanner)');
+    console.log(' 🔒 [1] Kirim Pesan, [3] Manajemen Grup, [5] Spam terbuka otomatis');
+    console.log('    setelah perangkat terhubung (ONLINE) — pilih [6] untuk menghubungkan.');
+  } else {
+    console.log(' [1] Opsi 1 : Kirim Pesan Berantai (Anti-Banned)');
+    console.log(' [2] Opsi 2 : Info & Status Stiker (!s & !a)');
+    console.log(' [3] Opsi 3 : Manajemen Grup Custom (Per-Grup)');
+    console.log(' [4] Opsi 4 : J.A.R.V.I.S Assistant & Tools (No Key)');
+    console.log(' [5] Opsi 5 : Spam Pesan Terkontrol (Delay Anti-Banned)');
+    console.log(' [6] Opsi 6 : Ganti / Tambah / Hapus Akun WhatsApp');
+    console.log(' [7] Refresh Status Koneksi');
+    console.log(' [8] Opsi 8 : Tools Bonus (Waktu, Terjemahan, Konversi, Base64, dll)');
+    console.log(' [9] Opsi 9 : ADB Console — perangkat sendiri via USB/WiFi debugging (lokal terminal)');
+    console.log(' [10] Opsi 10: Video Lirik Otomatis (OLED Code 9:16) — audio + LRC/teks -> MP4 (juga via WA: !vl)');
+    console.log(' [11] Opsi 11: Backup Sesi & Konfigurasi ke .zip (folder backup/)');
+    console.log(' [12] Opsi 12: Web Dashboard (browser) — nyala/matikan http://localhost:3000');
+    console.log(' [13] Opsi 13: OSINT Scanner (username/email, 2.500+ platform via user-scanner)');
+  }
   console.log(' [0] Keluar');
   console.log('====================================================');
 }
@@ -213,7 +234,7 @@ async function pilihAtauBuatAkun() {
 }
 
 async function menuOpsi1() {
-  if (!statusBot.includes('ONLINE')) return console.log('\n⚠️ Tunggu sampai status ONLINE (pilih [7] untuk cek status).');
+  if (!sudahTerhubungWA(statusBot)) return console.log('\n⚠️ Butuh WhatsApp terhubung (ONLINE) — pilih [6] untuk menghubungkan perangkat dulu.');
   console.log('\n--- [OPSI 1: KIRIM PESAN AMAN] ---');
   const target = await tanya('Nomor Tujuan (628xxx) / ID Grup : ');
   const pesan = await tanya('Isi Pesan (dukungan {a|b} acak)  : ');
@@ -257,7 +278,7 @@ async function menuOpsi2() {
 
 async function menuOpsi3() {
   if (apiConfig) return console.log('\nℹ️ Fitur manajemen grup otomatis khusus untuk login mode QR / Pairing Code.');
-  if (!statusBot.includes('ONLINE')) return console.log('\n⚠️ Tunggu sampai status ONLINE (pilih [7] untuk cek status).');
+  if (!sudahTerhubungWA(statusBot)) return console.log('\n⚠️ Butuh WhatsApp terhubung (ONLINE) — pilih [6] untuk menghubungkan perangkat dulu.');
   console.log('\n--- [OPSI 3: MANAJEMEN GRUP CUSTOM] ---');
   console.log('⏳ Mengambil daftar grup...');
   const gs = await Promise.race([
@@ -378,7 +399,7 @@ async function menuOpsi4Jarvis() {
 
 async function menuOpsi5Spam() {
   if (apiConfig) return console.log('\nℹ️ Fitur spam hanya untuk login mode QR / Pairing Code, bukan Cloud API.');
-  if (!statusBot.includes('ONLINE')) return console.log('\n⚠️ Tunggu sampai status ONLINE (pilih [7] untuk cek status).');
+  if (!sudahTerhubungWA(statusBot)) return console.log('\n⚠️ Butuh WhatsApp terhubung (ONLINE) — pilih [6] untuk menghubungkan perangkat dulu.');
   console.log('\n--- [OPSI 5: SPAM PESAN TERKONTROL] ---');
   console.log('Tips: gunakan format {halo|hai|hei} agar isi pesan bervariasi acak. Tekan Ctrl+C sekali untuk menghentikan spam (bot tetap jalan), Ctrl+C lagi untuk keluar. Di grup: .stopspam');
   const target = (await tanya('Nomor Tujuan (628xxx) / ID Grup : ')).trim();
@@ -696,16 +717,35 @@ async function menuHapusAkun() {
   return false;
 }
 
+// Hubungkan perangkat akun aktif sekarang: paksa start() menjalankan alur
+// tautan (pilih metode QR/Pairing/Cloud API + buat soket) alih-alih menunda
+// ke menu tanpa WA. Mengembalikan true agar loopMenu lama berhenti dan loop
+// baru dari start() yang mengambil alih (pola yang sama seperti ganti akun).
+async function menuHubungkanPerangkat() {
+  console.log('\n--- [OPSI 6: HUBUNGKAN PERANGKAT] ---');
+  console.log('Akun aktif: ' + (akunAktif || '-'));
+  console.log('Setelah terhubung (ONLINE), semua opsi menu terbuka otomatis.');
+  console.log('Sambil menunggu scan/pairing, opsi tanpa WA tetap bisa dipakai.');
+  paksaHubungkan = true;
+  resetKeLoginBaru();
+  await start();
+  sedangGantiAkun = false;
+  return true;
+}
+
 // Mengembalikan true bila akun berganti (loopMenu lama berhenti, loop baru
 // dijalankan start()); false bila batal/tidak berubah (menu lanjut seperti biasa).
 async function menuOpsi6GantiAkun() {
+  const terhubung = sudahTerhubungWA(statusBot);
   console.log('\n--- [OPSI 6: GANTI / TAMBAH / HAPUS AKUN] ---');
+  if (!terhubung) console.log(' [4] Hubungkan perangkat akun ini (QR / Pairing Code / Cloud API)');
   console.log(' [1] Ganti ke akun lain (yang sudah ada)');
   console.log(' [2] Tambah akun baru');
   console.log(' [3] Hapus akun (permanen)');
   console.log(' [0] Kembali');
 
-  const sub = (await tanya('Pilih sub-menu akun [0-3]: ')).trim();
+  const sub = (await tanya('Pilih sub-menu akun [' + (terhubung ? '0-3' : '0-4') + ']: ')).trim();
+  if (sub === '4' && !terhubung) return menuHubungkanPerangkat();
   if (sub === '1') {
     const akunTujuan = await pilihAkunYangAda();
     if (!akunTujuan) return false;
@@ -829,7 +869,13 @@ async function loopMenu() {
     cetakHeader();
     const pilihan = (await tanya('Pilih menu [0-13]: ')).trim();
     try {
-    if (pilihan === '1') await menuOpsi1();
+    if (!sudahTerhubungWA(statusBot) && (pilihan === '1' || pilihan === '3' || pilihan === '5')) {
+      // Belum terhubung: opsi WA disembunyikan dari header — bila tetap
+      // diketik, arahkan ke [6] tanpa masuk ke fungsi menunya.
+      console.log('\n🔒 Opsi [' + pilihan + '] butuh WhatsApp terhubung. Pilih [6] untuk menghubungkan perangkat dulu.');
+      console.log('   Opsi tanpa WA yang bisa dipakai sekarang: [2] [4] [6] [8] [9] [10] [11] [12] [13].');
+    }
+    else if (pilihan === '1') await menuOpsi1();
     else if (pilihan === '2') await menuOpsi2();
     else if (pilihan === '3') await menuOpsi3();
     else if (pilihan === '4') await menuOpsi4Jarvis();
@@ -924,6 +970,22 @@ return;
 const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
 if (gen !== generasiSoket) return;
 perluLoginBaru = !sesiSudahLogin(state.creds);
+// Belum menghubungkan perangkat: jangan paksa pilih metode login di awal.
+// Tunda pembuatan soket dan tampilkan menu opsi tanpa WA dulu — user bisa
+// memakai opsi lokal ([2][4][8][9][10][11][12][13]) dan menghubungkan
+// perangkat kapan pun lewat [6]. Pengecualian: WA_BOT_METODE=1|2 di env
+// (headless/APK) tetap menyambung otomatis di latar belakang seperti semula,
+// dan paksaHubungkan dari menu [6] langsung masuk alur tautan di bawah.
+const paksa = paksaHubungkan;
+paksaHubungkan = false;
+const envMetode = ['1', '2'].includes(String(process.env.WA_BOT_METODE || '').trim());
+if (perluLoginBaru && !metodeLogin && !paksa && !envMetode) {
+statusBot = 'BELUM TERHUBUNG (perangkat belum ditautkan)';
+console.log('\nℹ️ Perangkat akun [' + akunAktif + '] belum terhubung — ditampilkan opsi tanpa WhatsApp.');
+console.log('   Pilih [6] → Hubungkan perangkat untuk scan QR / pairing / Cloud API; setelah ONLINE semua opsi terbuka otomatis.');
+loopMenu();
+return;
+}
 if (perluLoginBaru && !metodeLogin) {
 console.log('\n====================================================');
 console.log('   🔐 TAUTKAN AKUN BARU: ' + akunAktif.toUpperCase());
@@ -976,10 +1038,11 @@ markOnlineOnConnect: false,
 connectTimeoutMs: 20000
 });
 sock.ev.on('creds.update', saveCreds);
-if (!perluLoginBaru) {
-if (!menuSudahJalan) console.log('\n✅ Sesi akun [' + akunAktif + '] sudah login (tersimpan) — langsung masuk, tidak perlu scan QR/pairing lagi.');
+if (!perluLoginBaru && !menuSudahJalan) console.log('\n✅ Sesi akun [' + akunAktif + '] sudah login (tersimpan) — langsung masuk, tidak perlu scan QR/pairing lagi.');
+// Menu selalu jalan begitu soket dibuat: sesi tersimpan langsung penuh,
+// sesi baru menunggu scan/pairing menampilkan opsi tanpa WA dulu dan
+// terbuka semua otomatis pada tampilan berikutnya setelah connection 'open'.
 loopMenu();
-}
 const soketIni = sock;
 sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
 if (gen !== generasiSoket || sedangGantiAkun) return;
@@ -1009,7 +1072,7 @@ if (gen !== generasiSoket || sedangGantiAkun) return;
 sudahMintaKode = false;
 if (lastDisconnect?.error?.output?.statusCode === DisconnectReason.loggedOut) {
 statusBot = 'SESI BERAKHIR (logout) — pilih [6] Ganti/Tambah Akun untuk login ulang';
-console.log('\n⚠️ Sesi akun [' + akunAktif + '] sudah logout dari WhatsApp. Pilih menu [6] untuk login ulang. (Folder sesi tidak dihapus otomatis.)');
+console.log('\n⚠️ Sesi akun [' + akunAktif + '] sudah logout dari WhatsApp. Pilih menu [6] untuk menghubungkan lagi — sementara itu hanya opsi tanpa WA yang tampil. (Folder sesi tidak dihapus otomatis.)');
 kirimLogKeOwner(soketIni, '⚠️ Sesi akun [' + akunAktif + '] LOGOUT dari WhatsApp — bot berhenti melayani sampai login ulang lewat terminal (menu [6]).', console.log).catch(() => {});
 loopMenu();
 } else {
@@ -1029,12 +1092,14 @@ start().catch((e) => console.log('❌ Gagal menyambung ulang:', e.message));
 if (timerSambungUlang) { clearTimeout(timerSambungUlang); timerSambungUlang = null; }
 percobaanSambung = 0;
 qrTerbaru = null;
+const sebelumnyaOnline = sudahTerhubungWA(statusBot);
 statusBot = 'ONLINE ✅';
 if (perluLoginBaru) {
 perluLoginBaru = false;
 console.log('\n✅ Berhasil terhubung dengan akun [' + akunAktif + ']!');
-loopMenu();
 }
+if (!sebelumnyaOnline) console.log('✅ Terhubung ke WhatsApp — semua opsi menu kini terbuka otomatis pada tampilan menu berikutnya.');
+loopMenu();
 }
 });
 sock.ev.on('group-participants.update', (u) => {
