@@ -178,7 +178,7 @@ function pesanCooldown(sisaMs) {
 
 // --- Statistik sesi berjalan (dashboard terminal) ---------------------------
 // Counter in-memory sejak bot start — dicatat handler & tiap opsi yang sukses.
-const _statistik = { pesan: 0, stiker: 0, videoLirik: 0, downloader: 0, ai: 0, games: 0, mediaEfek: 0, broadcast: 0, dokumen: 0, rpg: 0, error: 0 };
+const _statistik = { pesan: 0, stiker: 0, videoLirik: 0, downloader: 0, ai: 0, games: 0, mediaEfek: 0, broadcast: 0, dokumen: 0, rpg: 0, osint: 0, error: 0 };
 function catatStatistik(jenis) {
   if (Object.prototype.hasOwnProperty.call(_statistik, jenis)) _statistik[jenis]++;
 }

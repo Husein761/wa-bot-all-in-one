@@ -31,6 +31,7 @@ Ketik **`.menu`** di grup atau di chat pribadi ke nomor bot untuk daftar lengkap
 - **Video Lirik Otomatis (Opsi 10) — ala stiker:** `!vl Judul Lagu` (alias `!videolirik`, `.vidlirik`, `!lirikvideo`, `!lirik`) — kirim audio/video dengan caption perintah + lirik di baris berikutnya, **atau balas pesan audio/video** dengan perintah yang sama, **atau dua langkah**: ketik `!vl Judul` dulu lalu kirim lirik multi-baris / file **.lrc/.srt** yang dibalas `!vl` & audionya dalam 5 menit (`!vl batal` membatalkan) — bot membalas MP4 9:16 "OLED code lyric" (maks media 25 MB). Lirik polos dibagi rata mengikuti durasi audio; LRC/SRT bertimestamp tersinkron tepat. Tanpa lirik, bot mentranskrip vokal otomatis bila `whisper` terinstall di server. Juga terdaftar di menu `.menu` grup dan dikecualikan dari moderasi grup. Permintaan yang datang selagi render berjalan masuk **antrean** (bot memberitahu nomor posisinya) dan diproses bergiliran — tidak lagi ditolak
 - **Media Downloader (Opsi 12, butuh `yt-dlp` di server):** `!tt <link TikTok>`, `!ig <link Instagram Reels>`, `!yt <link YouTube>` (MP4 maks 720p), `!ytmp3 <link YouTube>` (MP3) — batas unduhan default 50 MB (`DOWNLOADER_MAKS_MB`). Tanpa yt-dlp bot membalas cara installnya; fitur lain tidak terpengaruh
 - **AI Chatbot (Opsi 13, opsional):** `.ai <pertanyaan>`, `.gemini <pertanyaan>`, `.gpt <pertanyaan>` — panggil Gemini/OpenAI lewat HTTP langsung (tanpa SDK). Tanpa API key di `.env` bot membalas cara mengaktifkannya dan tetap berjalan normal. `.ai` memilih Gemini dulu lalu OpenAI
+- **OSINT Scanner (Opsi 13 terminal / Opsi 20):** `.osint <username>` & `.osintemail <email>` — memindai akun di 2.500+ platform via tool eksternal `user-scanner` (kaifcodec, MIT; butuh `pip install user-scanner` di server, bot membalas cara install bila belum ada)
 - **AI Vision, OCR, Suara & Auto-Reply (Opsi 13):** balas foto dengan `.ai` (model multimodal) / `.ocr` (ekstrak teks struk), `.transkrip` balas voice note → teks (whisper lokal), `.tts <teks>` teks → voice note, `.aiauto on/off` auto-reply AI per grup/chat (admin grup; default mati)
 - **Leveling & Ekonomi RPG Grup (Opsi 17):** chat aktif dapat XP (cooldown 60 dtk) & naik level/pangkat otomatis, `.profile`/`.rank` kartu gambar, `.daily`/`.work` cari koin, `.slot <taruhan>` judi virtual, `.transfer @user <jml>`, `.saldo`, `.topkoin` — progres tersimpan per grup di `groups_config.json`
 - **Dokumen & Stiker Teks (Opsi 15+18):** `.img2pdf`, `.mergepdf` (kumpulkan lalu `.mergepdf selesai`), `.komprespdf` (ghostscript), `.kompres` (video), `!brat <teks>` stiker teks minimalis, `.qc` balas pesan jadi stiker quoted-chat
@@ -46,6 +47,7 @@ Ketik **`.menu`** di grup atau di chat pribadi ke nomor bot untuk daftar lengkap
 - **adb** (opsional, hanya untuk menu **[9] ADB Console**) — Linux: `sudo apt install -y adb`, Termux: `pkg install android-tools`, atau pakai platform-tools resmi & set env `ADB_PATH`
 - **whisper** (opsional, hanya untuk sumber lirik "transkrip otomatis" di menu **[10]** / chat `!videolirik` tanpa lirik) — `pip install openai-whisper`; model default `small` (ganti via env `WHISPER_MODEL`, binary lain via `WHISPER_PATH`). Tanpa whisper tetap bisa memakai file LRC/SRT/teks
 - **yt-dlp** (opsional, hanya untuk downloader `!tt`/`!ig`/`!yt`) — `pip install yt-dlp` atau binary resmi di PATH (ganti via env `YTDLP_PATH`)
+- **user-scanner** (opsional, hanya menu **[13] OSINT** / `.osint`) — `pip install user-scanner` (butuh Python 3.10+); atau set env `USER_SCANNER_PATH`
 - **API key AI** (opsional, hanya `.ai`/`.gpt`/`.gemini`) — isi `GEMINI_API_KEY` dan/atau `OPENAI_API_KEY` di file `.env` (lihat `.env.example`); tanpa key fitur AI nonaktif, bot tetap normal
 - Koneksi internet & nomor WhatsApp aktif (disarankan nomor cadangan)
 
@@ -170,6 +172,9 @@ npm run check   # validasi sintaks semua file JS
 npm test        # unit test (node --test) + npm run check
 ```
 
+## 📝 Changelog — v1.10.0
+- **Baru: Opsi 13 OSINT Scanner (`opsi20_osint.js`)** — integrasi tool Python eksternal [`user-scanner`](https://github.com/kaifcodec/user-scanner) (kaifcodec, MIT; pola opsional yang sama seperti whisper/yt-dlp/adb): deteksi binary `user-scanner` di PATH (env `USER_SCANNER_PATH`) lalu fallback `python3 -m user_scanner`. Menu terminal **[13]**: scan username, scan email, daftar modul — hasil JSON user-scanner diringkas (platform Found/Registered + total diperiksa/error) dan disimpan di `hasil_osint/`. Di WA: **`.osint <username>`**, **`.osintemail <email>`** (alias `.cekuser`), kategori opsional (`.osint nama social,dev`), `--no-nsfw` selalu aktif & modul "loud" (bisa memicu notifikasi ke akun) dilewati secara default. Batas waktu scan via `OSINT_TIMEOUT_DETIK` (default 600 dtk). Tanpa scanner terinstall bot membalas cara installnya dan fitur lain tetap jalan.
+
 ## 📝 Changelog — v1.9.0
 - **AI Vision & OCR (`opsi13_ai.js`):** balas foto dengan `.ai` (Gemini/OpenAI multimodal, `inlineData`/`image_url`) atau `.ocr` untuk ekstrak teks foto/struk.
 - **Voice-to-Text & TTS:** `.transkrip` balas voice note → teks memakai whisper lokal (opsi 10); `.tts <teks>` (`.tts en: …` untuk bahasa lain) → voice note via Google Translate TTS, teks panjang dipotong & digabung ffmpeg.
@@ -270,6 +275,7 @@ opsi17_rpg.js     Leveling XP/pangkat + ekonomi koin RPG grup (.daily/.work/.slo
 opsi18_dokumen.js Konverter dokumen: img2pdf, gabung PDF, kompres PDF/video
 opsi19_monitor.js Health monitor reconnect sesi macet (jaring pengaman)
 dashboard.js      Web dashboard browser (HTTP bawaan Node, menu terminal 12: statistik/QR/grup)
+opsi20_osint.js   OSINT scanner username/email via binary eksternal user-scanner (menu 13 + WA .osint)
 ecosystem.config.js Konfigurasi PM2 (24/7, restart backoff) | Dockerfile: image Docker (Node 20 + ffmpeg + yt-dlp)
 android-app/      Proyek Android (Java): MainActivity + Foreground Service + boot autostart | scripts/buat-apk.sh: build APK arm64
 .env.example      Contoh konfigurasi .env (salin menjadi .env)

@@ -27,6 +27,7 @@ const { prosesRPG, catatXPChat, ambilProgres, simpanProgres, levelDariXP, xpMini
 const { prosesDokumen, uraiPerintahDokumen, pendingMerge } = require('../opsi18_dokumen');
 const { perluRestart, tandaiRestartDiminta, periksaKesehatan, _catatanSesi } = require('../opsi19_monitor');
 const { buatServerDashboard } = require('../dashboard');
+const { prosesOsint, jalankanScanOsint, formatHasilOsint, uraiPerintahOsint, validasiUsername, validasiEmail, _resetCacheDeteksi } = require('../opsi20_osint');
 const { prosesGames, prosesSebutanAFK, uraiDurasiRemind, ambilJadwalSalat, teksJadwalSalat, soalMath, acakKata, statusAFK, gameAktif, daftarRemind, ambilAFK, buatRemind } = require('../opsi14_games');
 const { uraiMeme, uraiEfekAudio, bangunFilterMeme, bungkusTeksMeme, uraiBrat, uraiQC, bangunFilterBrat, bangunFilterQC } = require('../opsi15_media_efek');
 const { prosesBroadcast, kirimBroadcast, kirimLogKeOwner, logPerubahanKeanggotaanBot, jadwalBroadcast, validasiJam, jadwalJatuh, digitPesertaBaris } = require('../opsi16_broadcast');
@@ -1149,7 +1150,7 @@ const tglLokal = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStar
 test('statistik util: catat/ambil/reset + owner dari OWNER_NUMBER', () => {
   resetStatistik();
   catatStatistik('pesan'); catatStatistik('pesan'); catatStatistik('stiker'); catatStatistik('bukan-jenis');
-  assert.deepEqual(ambilStatistik(), { pesan: 2, stiker: 1, videoLirik: 0, downloader: 0, ai: 0, games: 0, mediaEfek: 0, broadcast: 0, dokumen: 0, rpg: 0, error: 0 });
+  assert.deepEqual(ambilStatistik(), { pesan: 2, stiker: 1, videoLirik: 0, downloader: 0, ai: 0, games: 0, mediaEfek: 0, broadcast: 0, dokumen: 0, rpg: 0, osint: 0, error: 0 });
   resetStatistik();
   assert.equal(ambilStatistik().pesan, 0);
 
@@ -1742,4 +1743,113 @@ test('menu WA memuat AI lanjutan, leveling RPG, dan dokumen', () => {
   assert.match(menu, /\.daily/);
   assert.match(menu, /\.img2pdf/);
   assert.match(menu, /!brat/);
+  assert.match(menu, /\.osint <username>/);
+});
+
+test('osint: validasi target & parsing perintah (username/email/kategori)', () => {
+  assert.equal(validasiUsername('@johndoe_99'), 'johndoe_99');
+  assert.equal(validasiUsername('a'), null);
+  assert.equal(validasiUsername('nama dengan spasi'), null);
+  assert.equal(validasiUsername('suntik;rm -rf'), null);
+  assert.equal(validasiEmail('Nama@Contoh.COM'), 'nama@contoh.com');
+  assert.equal(validasiEmail('bukan-email'), null);
+  assert.deepEqual(uraiPerintahOsint('.osint johndoe'), { jenis: 'username', target: 'johndoe' });
+  assert.deepEqual(uraiPerintahOsint('.osint email a@b.co'), { jenis: 'email', target: 'a@b.co' });
+  assert.deepEqual(uraiPerintahOsint('.osintemail a@b.co'), { jenis: 'email', target: 'a@b.co' });
+  assert.deepEqual(uraiPerintahOsint('!cekuser johndoe'), { jenis: 'username', target: 'johndoe' });
+  assert.equal(uraiPerintahOsint('.osintx johndoe'), null);
+  assert.equal(uraiPerintahOsint('halo biasa'), null);
+});
+
+test('osint: format hasil memfilter Found/Registered & menghitung total', () => {
+  const hasil = [
+    { status: 'Found', site_name: 'GitHub', category: 'Dev', url: 'https://github.com/johndoe', extra: { name: 'John Doe', followers: '42' } },
+    { status: 'Not Found', site_name: 'Reddit', category: 'Social', url: 'https://reddit.com/user/johndoe', extra: {} },
+    { status: 'Registered', site_name: 'Instagram', category: 'Social', url: 'https://instagram.com/johndoe', extra: {} },
+    { status: 'Error', site_name: 'TikTok', category: 'Social', url: 'https://tiktok.com/@johndoe', extra: {} }
+  ];
+  const teks = formatHasilOsint(hasil, 'johndoe');
+  assert.match(teks, /Ditemukan\/didaftar di \*2 platform\* dari 4 yang diperiksa/);
+  assert.match(teks, /GitHub/);
+  assert.match(teks, /John Doe/);
+  assert.ok(!teks.includes('Reddit'), 'Not Found tidak ditampilkan');
+  assert.match(formatHasilOsint([], 'sepi'), /tidak ada yang ditemukan/);
+});
+
+test('osint: handler tanpa scanner membalas cara install; dengan scanner palsu membalas ringkasan', async () => {
+  _resetCacheDeteksi();
+  const sockTanpa = sockPalsu();
+  const msg = { key: { remoteJid: '628123@s.whatsapp.net' }, message: { conversation: '.osint johndoe' } };
+  assert.equal(await prosesOsint(sockTanpa, msg, () => {}, { deteksi: { ada: false } }), true);
+  assert.match(sockTanpa.sent.at(-1).payload.text, /pip install user-scanner/);
+  _resetCacheDeteksi();
+
+  const sock = sockPalsu();
+  const deps = {
+    deteksi: { ada: true, cara: 'binary', perintah: ['user-scanner'] },
+    jalankanScan: async (target, jenis, opsi) => {
+      assert.equal(target, 'johndoe');
+      assert.equal(jenis, 'username');
+      return {
+        hasil: [
+          { status: 'Found', site_name: 'GitHub', category: 'Dev', url: 'https://github.com/johndoe', extra: { name: 'John' } },
+          { status: 'Not Found', site_name: 'Reddit', category: 'Social', url: '', extra: {} }
+        ],
+        fileJson: '/tmp/hasil_osint/johndoe.json'
+      };
+    }
+  };
+  assert.equal(await prosesOsint(sock, msg, () => {}, deps), true);
+  assert.match(sock.sent.at(-1).payload.text, /GitHub/);
+  assert.match(sock.sent.at(-1).payload.text, /1 platform/);
+
+  const sockEmail = sockPalsu();
+  const msgEmail = { key: { remoteJid: '628124@s.whatsapp.net' }, message: { conversation: '.osintemail a@b.co' } };
+  assert.equal(await prosesOsint(sockEmail, msgEmail, () => {}, { ...deps, jalankanScan: async (t, j) => { assert.equal(j, 'email'); return { hasil: [], fileJson: '/tmp/x.json' }; } }), true);
+});
+
+test('osint: jalankanScanOsint menjalankan binary dengan argumen array & membaca JSON keluar', async () => {
+  // Binary palsu: skrip shell kecil yang menulis JSON ke file -o seperti aslinya.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-bot-osint-'));
+  try {
+    const stubPath = path.join(dir, 'user-scanner-palsu');
+    fs.writeFileSync(stubPath, [
+      '#!/bin/sh',
+      'OUT=""',
+      'while [ $# -gt 0 ]; do case "$1" in -o) OUT="$2"; shift 2;; *) shift;; esac; done',
+      'printf \'[{"status":"Found","site_name":"GitHub","category":"Dev","url":"https://github.com/uji","extra":{}}]\' > "$OUT"',
+      ''
+    ].join('\n'));
+    fs.chmodSync(stubPath, 0o755);
+    const hasil = await jalankanScanOsint('uji', 'username', {}, {
+      deteksi: { ada: true, cara: 'binary', perintah: [stubPath] }
+    });
+    assert.equal(hasil.hasil.length, 1);
+    assert.equal(hasil.hasil[0].site_name, 'GitHub');
+    assert.ok(fs.existsSync(hasil.fileJson));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // Jalur python-module: awalan [python3, '-m', 'user_scanner'] tidak boleh dobel.
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-bot-osint2-'));
+  try {
+    const stubPy = path.join(dir2, 'python3-palsu');
+    fs.writeFileSync(stubPy, [
+      '#!/bin/sh',
+      'if [ "$1" != "-m" ] || [ "$2" != "user_scanner" ]; then echo "awalan salah: $*" >&2; exit 9; fi',
+      'shift 2',
+      'OUT=""',
+      'while [ $# -gt 0 ]; do case "$1" in -o) OUT="$2"; shift 2;; *) shift;; esac; done',
+      'printf \'[{"status":"Found","site_name":"PyPI","category":"Dev","url":"https://pypi.org/user/uji","extra":{}}]\' > "$OUT"',
+      ''
+    ].join('\n'));
+    fs.chmodSync(stubPy, 0o755);
+    const hasil2 = await jalankanScanOsint('uji', 'username', {}, {
+      deteksi: { ada: true, cara: 'python-module', perintah: [stubPy, '-m', 'user_scanner'] }
+    });
+    assert.equal(hasil2.hasil[0].site_name, 'PyPI');
+  } finally {
+    fs.rmSync(dir2, { recursive: true, force: true });
+  }
 });

@@ -24,13 +24,14 @@ const { prosesGames: prosesGamesAsli, prosesSebutanAFK: prosesSebutanAFKAsli } =
 const { prosesDokumen: prosesDokumenAsli } = require('./opsi18_dokumen');
 const { prosesRPG: prosesRPGAsli, catatXPChat } = require('./opsi17_rpg');
 const { prosesAutoAI: prosesAutoAIAsli } = require('./opsi13_ai');
+const { prosesOsint: prosesOsintAsli } = require('./opsi20_osint');
 const { prosesJarvis: prosesJarvisAsli } = require('./opsi4_jarvis');
 const { prosesSpam: prosesSpamAsli } = require('./opsi5_spam');
 const { catatStatistik } = require('./util');
 
 const TAHAP_BAWAAN = [
   'prosesGrup', 'prosesMenuPrivat', 'prosesStiker', 'prosesVideoLirik',
-  'prosesDownloader', 'prosesAI', 'prosesDokumen', 'prosesMediaEfek', 'prosesBroadcast',
+  'prosesDownloader', 'prosesAI', 'prosesOsint', 'prosesDokumen', 'prosesMediaEfek', 'prosesBroadcast',
   'prosesGames', 'prosesRPG', 'prosesAutoAI', 'prosesJarvis', 'prosesSpam'
 ];
 
@@ -45,6 +46,7 @@ async function prosesBatchPesan(sock, messages, log = console.log, deps = {}) {
     prosesVideoLirik: deps.prosesVideoLirik || prosesVideoLirikAsli,
     prosesDownloader: deps.prosesDownloader || prosesDownloaderAsli,
     prosesAI: deps.prosesAI || prosesAIAsli,
+    prosesOsint: deps.prosesOsint || prosesOsintAsli,
     prosesDokumen: deps.prosesDokumen || prosesDokumenAsli,
     prosesMediaEfek: deps.prosesMediaEfek || prosesMediaEfekAsli,
     prosesBroadcast: deps.prosesBroadcast || prosesBroadcastAsli,
@@ -69,6 +71,7 @@ async function prosesBatchPesan(sock, messages, log = console.log, deps = {}) {
       if (await tahap.prosesVideoLirik(sock, msg, log)) continue;
       if (await tahap.prosesDownloader(sock, msg, log)) continue;
       if (await tahap.prosesAI(sock, msg, log)) continue;
+      if (await tahap.prosesOsint(sock, msg, log)) continue;
       if (await tahap.prosesDokumen(sock, msg, log)) continue;
       if (await tahap.prosesMediaEfek(sock, msg, log)) continue;
       if (await tahap.prosesBroadcast(sock, msg, log)) continue;

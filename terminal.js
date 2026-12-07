@@ -25,6 +25,8 @@ const { kirimLogKeOwner, logPerubahanKeanggotaanBot } = require('./opsi16_broadc
 const { prosesBatchPesan } = require('./handler');
 const { buatServerDashboard } = require('./dashboard');
 const { jalankanMonitor } = require('./opsi19_monitor');
+const { execFile } = require('child_process');
+const { cekUserScanner, jalankanScanOsint, formatHasilOsint, validasiUsername, validasiEmail, TEKS_TANPA_SCANNER } = require('./opsi20_osint');
 const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, ambilStatistik } = require('./util');
 
 // Redam log rutin libsignal ("Closing session" per sesi Signal) yang mengotori terminal.
@@ -152,7 +154,7 @@ function cetakHeader() {
   const stDasbor = ambilStatistik();
   let jmlGrupCfg = 0;
   try { jmlGrupCfg = Object.keys(loadG()).length; } catch (_) {}
-  console.log(' Statistik      : pesan ' + stDasbor.pesan + ' • stiker ' + stDasbor.stiker + ' • video lirik ' + stDasbor.videoLirik + ' • downloader ' + stDasbor.downloader + ' • AI ' + stDasbor.ai + ' • games ' + stDasbor.games + ' • efek ' + stDasbor.mediaEfek + ' • broadcast ' + stDasbor.broadcast + ' • error ' + stDasbor.error + ' (sejak start)');
+  console.log(' Statistik      : pesan ' + stDasbor.pesan + ' • stiker ' + stDasbor.stiker + ' • video lirik ' + stDasbor.videoLirik + ' • downloader ' + stDasbor.downloader + ' • AI ' + stDasbor.ai + ' • games ' + stDasbor.games + ' • efek ' + stDasbor.mediaEfek + ' • broadcast ' + stDasbor.broadcast + ' • osint ' + stDasbor.osint + ' • error ' + stDasbor.error + ' (sejak start)');
   console.log(' Sistem         : grup terconfig ' + jmlGrupCfg + ' • RAM proses ' + (process.memoryUsage().rss / 1048576).toFixed(0) + ' MB • RAM sistem ' + ((os.totalmem() - os.freemem()) / 1073741824).toFixed(1) + '/' + (os.totalmem() / 1073741824).toFixed(1) + ' GB • loadavg ' + os.loadavg()[0].toFixed(2) + ' • uptime bot ' + Math.round(process.uptime()) + ' dtk');
   console.log(' Pembuat        : Husein761');
   console.log(' Instagram      : https://www.instagram.com/hsnn.2014/');
@@ -169,6 +171,7 @@ function cetakHeader() {
   console.log(' [10] Opsi 10: Video Lirik Otomatis (OLED Code 9:16) — audio + LRC/teks -> MP4 (juga via WA: !vl)');
   console.log(' [11] Opsi 11: Backup Sesi & Konfigurasi ke .zip (folder backup/)');
   console.log(' [12] Opsi 12: Web Dashboard (browser) — nyala/matikan http://localhost:3000');
+  console.log(' [13] Opsi 13: OSINT Scanner (username/email, 2.500+ platform via user-scanner)');
   console.log(' [0] Keluar');
   console.log('====================================================');
 }
@@ -769,12 +772,60 @@ async function menuOpsi12Dashboard() {
   }
 }
 
+async function menuOpsi13Osint() {
+  console.log('\n--- [OPSI 13: OSINT SCANNER (USERNAME/EMAIL)] ---');
+  const deteksi = await cekUserScanner({ lewatiCache: true });
+  if (!deteksi.ada) {
+    console.log(TEKS_TANPA_SCANNER);
+    return;
+  }
+  console.log('✅ user-scanner terdeteksi via ' + deteksi.cara + ': ' + deteksi.perintah.join(' '));
+  console.log('Sumber: kaifcodec/user-scanner (MIT) — scan data profil publik lintas 2.500+ platform.');
+  console.log(' [1] Scan username');
+  console.log(' [2] Scan email');
+  console.log(' [3] Daftar modul/platform tersedia');
+  console.log(' [0] Kembali');
+  const sub = (await tanya('Pilih sub-menu OSINT [0-3]: ')).trim();
+  if (sub === '3') {
+    const jenisList = (await tanya('Daftar modul [username|email] (username): ')).trim().toLowerCase() === 'email' ? '-le' : '-lu';
+    console.log('⏳ Mengambil daftar modul ' + jenisList + '…');
+    try {
+      const out = await new Promise((res, rej) => execFile(deteksi.perintah[0], [...deteksi.perintah.slice(1), jenisList], { timeout: 60000, maxBuffer: 8 * 1024 * 1024 }, (e, so, se) => (e ? rej(Object.assign(e, { stderr: se })) : res(so))));
+      console.log('\n' + String(out).slice(0, 12000));
+    } catch (e) {
+      console.log('❌ Gagal mengambil daftar modul: ' + String(e.stderr || e.message || e).trim().split('\n').filter(Boolean).pop());
+    }
+    return;
+  }
+  if (sub !== '1' && sub !== '2') return;
+  const jenis = sub === '1' ? 'username' : 'email';
+  const mentah = (await tanya(jenis === 'username' ? 'Username yang discan (tanpa @): ' : 'Email yang discan: ')).trim();
+  const target = jenis === 'username' ? validasiUsername(mentah) : validasiEmail(mentah);
+  if (!target) {
+    console.log('⚠️ Target tidak valid' + (jenis === 'username' ? ' (2-64 karakter huruf/angka/._-).' : ' (format email tidak benar).'));
+    return;
+  }
+  const kategoriMentah = (await tanya('Kategori (Enter = semua platform, atau pisah koma mis. social,dev): ')).trim();
+  const kategori = /^[a-z]+(,[a-z]+)*$/i.test(kategoriMentah) ? kategoriMentah : null;
+  console.log('🎯 Target: ' + target + ' | Jenis: ' + jenis + ' | Kategori: ' + (kategori || 'semua'));
+  const yakin = (await tanya('Ketik YA untuk mulai scan (bisa beberapa menit): ')).trim().toUpperCase();
+  if (yakin !== 'YA') return console.log('ℹ️ Dibatalkan.');
+  const t0 = Date.now();
+  try {
+    const scan = await jalankanScanOsint(target, jenis, { category: kategori, deteksi });
+    console.log('\n' + formatHasilOsint(scan.hasil, target, { maksBaris: 150 }));
+    console.log('\n✅ Scan selesai dalam ' + Math.round((Date.now() - t0) / 1000) + ' dtk. JSON lengkap: ' + scan.fileJson);
+  } catch (e) {
+    console.log('❌ Scan gagal: ' + String(e.stderr || e.message || e).trim().split('\n').filter(Boolean).pop());
+  }
+}
+
 async function loopMenu() {
   if (menuSudahJalan) return;
   menuSudahJalan = true;
   while (menuSudahJalan) {
     cetakHeader();
-    const pilihan = (await tanya('Pilih menu [0-12]: ')).trim();
+    const pilihan = (await tanya('Pilih menu [0-13]: ')).trim();
     try {
     if (pilihan === '1') await menuOpsi1();
     else if (pilihan === '2') await menuOpsi2();
@@ -791,6 +842,7 @@ async function loopMenu() {
     else if (pilihan === '10') await menuOpsi10Video();
     else if (pilihan === '11') await menuOpsi11Backup();
     else if (pilihan === '12') await menuOpsi12Dashboard();
+    else if (pilihan === '13') await menuOpsi13Osint();
     else if (pilihan === '0') await tutupBersih('menu keluar');
     } catch (e) {
       console.log('❌ Menu gagal dijalankan:', e.message);

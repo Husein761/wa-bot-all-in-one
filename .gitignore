@@ -22,3 +22,4 @@ creds.json
 # Android APK build artifacts
 dist/
 *.apk
+hasil_osint/

@@ -1,11 +1,11 @@
 {
   "name": "wa-bot-terminal",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Bot WhatsApp multifungsi berbasis Node.js (Baileys) dengan tampilan Terminal (CLI): kirim pesan, stiker, manajemen grup, asisten J.A.R.V.I.S, spam terkontrol, tools bonus tanpa API key, konsol ADB lokal untuk perangkat sendiri, dan video lirik otomatis OLED code 9:16 (dari terminal & chat WA !vl).",
   "main": "terminal.js",
   "scripts": {
     "start": "node terminal.js",
-    "check": "node --check terminal.js && node --check handler.js && node --check util.js && node --check env.js && node --check opsi1_pesan.js && node --check opsi2_stiker.js && node --check opsi3_grup.js && node --check opsi4_jarvis.js && node --check opsi5_spam.js && node --check opsi9_adb.js && node --check opsi10_video.js && node --check opsi11_backup.js && node --check opsi12_downloader.js && node --check opsi13_ai.js && node --check opsi14_games.js && node --check opsi15_media_efek.js && node --check opsi16_broadcast.js && node --check opsi17_rpg.js && node --check opsi18_dokumen.js && node --check opsi19_monitor.js && node --check dashboard.js && node --check ecosystem.config.js",
+    "check": "node --check terminal.js && node --check handler.js && node --check util.js && node --check env.js && node --check opsi1_pesan.js && node --check opsi2_stiker.js && node --check opsi3_grup.js && node --check opsi4_jarvis.js && node --check opsi5_spam.js && node --check opsi9_adb.js && node --check opsi10_video.js && node --check opsi11_backup.js && node --check opsi12_downloader.js && node --check opsi13_ai.js && node --check opsi14_games.js && node --check opsi15_media_efek.js && node --check opsi16_broadcast.js && node --check opsi17_rpg.js && node --check opsi18_dokumen.js && node --check opsi19_monitor.js && node --check dashboard.js && node --check opsi20_osint.js && node --check ecosystem.config.js",
     "backup": "node -e \"require('./env').muatEnv(); require('./opsi11_backup').buatBackup({}).then(r=>console.log('Backup:', r.filePath, r.jumlahBerkas+' berkas')).catch(e=>{console.error('Gagal:', e.message); process.exit(1)})\"",
     "test": "node --test test/ && npm run check"
   },
