@@ -18,3 +18,7 @@ backup/
 wa-sesi-pribadi/
 api_config.json
 creds.json
+
+# Android APK build artifacts
+dist/
+*.apk

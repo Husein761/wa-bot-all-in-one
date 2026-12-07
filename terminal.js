@@ -182,6 +182,8 @@ async function pilihAkunYangAda() {
 }
 
 async function pilihAtauBuatAkun() {
+  // Mode headless/APK: akun dipilih lewat env WA_BOT_AKUN tanpa prompt.
+  if (process.env.WA_BOT_AKUN) return String(process.env.WA_BOT_AKUN).trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'akun_utama';
   const daftarAkun = daftarAkunSesi(SESSIONS_DIR);
   if (daftarAkun.length === 1 && !akunAktif) return daftarAkun[0];
 
@@ -822,7 +824,11 @@ console.log(' [1] Scan QR Code');
 console.log(' [2] Pairing Code (Nomor HP)');
 console.log(' [3] WhatsApp Business Cloud API (Token & Phone ID)');
 console.log('====================================================');
-metodeLogin = (await tanya('Pilih metode [1, 2, atau 3]: ')).trim();
+// Headless/APK: WA_BOT_METODE=1|2 memilih tanpa prompt (3 hanya lewat
+// WA_CLOUD_PHONE_ID/WA_CLOUD_TOKEN di env, yang dicek lebih awal di start()).
+metodeLogin = ['1', '2'].includes(String(process.env.WA_BOT_METODE || '').trim())
+? String(process.env.WA_BOT_METODE).trim()
+: (await tanya('Pilih metode [1, 2, atau 3]: ')).trim();
 if (metodeLogin === '3') {
 const phoneId = (await tanya('Masukkan Phone Number ID (dari Meta Developer) : ')).trim();
 const token = (await tanya('Masukkan Access Token WhatsApp API              : ')).trim();
@@ -840,7 +846,7 @@ console.log('\n✅ Kredensial WhatsApp Cloud API berhasil disimpan!');
 loopMenu();
 return;
 } else if (metodeLogin === '2') {
-const inputNo = await tanya('Masukkan Nomor WA Bot (awalan 62, contoh 628123456789): ');
+const inputNo = process.env.WA_BOT_PAIRING_NUMBER || await tanya('Masukkan Nomor WA Bot (awalan 62, contoh 628123456789): ');
 nomorPairing = normalisasiNomor(inputNo);
 if (nomorPairing.length < 9 || nomorPairing.length > 15) {
 console.log('⚠️ Nomor pairing tidak valid (' + inputNo.trim() + ') — beralih ke Scan QR Code. Nomor harus 9-15 digit.');

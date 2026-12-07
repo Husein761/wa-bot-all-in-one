@@ -84,6 +84,16 @@ cp .env.example .env
 
 `.env` sudah masuk `.gitignore` dan tidak pernah ter-commit. Variabel penting: `WA_CLOUD_PHONE_ID` + `WA_CLOUD_TOKEN` (bila keduanya terisi bot langsung ONLINE via Cloud API tanpa menu login), `OWNER_NUMBER` (nomor owner bot — khusus dia yang bisa `.bcgc`/jadwal broadcast, dan menerima log bot masuk/keluar grup & sesi logout ke chat pribadi), `WA_RATE_LIMIT_MS` (jeda perintah berat per pengguna, default 4000 — perintah `!s`/`!a`/`!vl`/`!tt`/`!ig`/`!yt`/`.ai` yang valid saja yang dihitung; `0` = mati), `GEMINI_API_KEY`/`OPENAI_API_KEY` (+ `GEMINI_MODEL`/`OPENAI_MODEL`), `YTDLP_PATH`/`DOWNLOADER_MAKS_MB`, `WA_BACKUP_OTOMATIS=1` (backup zip otomatis sekali saat start).
 
+## 📱 APK Android (background service)
+Versi Android asli ada di [`android-app/`](android-app/README.md): bot Node.js dibundel ke dalam APK (binary Node ARM64 dipin + checksum) dan dijalankan Foreground Service — jalan di latar belakang, menyala lagi setelah reboot bila terakhir ditekan Mulai. Build & install:
+
+```bash
+bash scripts/buat-apk.sh        # -> dist/wa-bot-terminal-arm64.apk
+adb install -r dist/wa-bot-terminal-arm64.apk
+```
+
+Buka aplikasi → **Mulai Bot** → setup login (QR/pairing) lewat kolom input di layar. Batasan v1: ARM64-v8a saja, ffmpeg/yt-dlp tidak dibundel (fitur yang butuh keduanya membalas pesan install di dalam bot), dan di ROM tertentu aplikasi harus dikecualikan dari penghemat baterai.
+
 ## 🐳 Deployment 24/7 (PM2 / Docker)
 - **PM2:** `npm i -g pm2 && pm2 start ecosystem.config.js && pm2 save` — autorestart dengan backoff anti-loop crash; log via `pm2 logs wa-bot-terminal`.
 - **Docker:** `docker build -t wa-bot-terminal .` lalu `docker run -d --name wa-bot-terminal -v wa-sesi:/home/bot/wa-sesi-pribadi -v ./backup:/app/backup wa-bot-terminal` (folder sesi & backup persisten sebagai volume; login QR/pairing terlihat di `docker logs -f`). Menu CLI terminal tetap untuk TTY lokal — di container tanpa TTY bot tetap login & melayani chat WA.
@@ -213,6 +223,7 @@ opsi14_games.js   Mini-games grup + skor/leaderboard, AFK, remind, jadwal salat
 opsi15_media_efek.js Meme teks, removebg chroma, efek audio nightcore/bass/chipmunk (ffmpeg)
 opsi16_broadcast.js Broadcast owner ke semua grup + jadwal harian + log aktivitas ke owner
 ecosystem.config.js Konfigurasi PM2 (24/7, restart backoff) | Dockerfile: image Docker (Node 20 + ffmpeg + yt-dlp)
+android-app/      Proyek Android (Java): MainActivity + Foreground Service + boot autostart | scripts/buat-apk.sh: build APK arm64
 .env.example      Contoh konfigurasi .env (salin menjadi .env)
 groups_config.json  Konfigurasi per-grup (otomatis, gitignored)
 test/bot.test.js  Unit test pure functions & fake-sock integration (npm test)
