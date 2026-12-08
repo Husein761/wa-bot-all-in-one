@@ -95,12 +95,12 @@ cp .env.example .env
 
 Bot yang sama bisa berjalan **di dalam HP Android** lewat APK — bukan lewat Termux/server. Di dalam APK sudah terbundel runtime Node.js, lalu bot dijalankan oleh **Foreground Service**: bot tetap hidup di latar belakang (termasuk saat layar mati dan setelah aplikasi ditutup), ada notifikasi “WA Bot Terminal berjalan” selama bot aktif, dan bot menyala lagi **otomatis setelah HP reboot** bila terakhir ditekan **Mulai Bot**.
 
-> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.10.2-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.2-android1).
+> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.10.3-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.3-android1).
 
 ### Unduh & install (cara paling mudah, tanpa build)
 
 1. Buka halaman **[Releases](https://github.com/Husein761/wa-bot-all-in-one/releases)**.
-2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.10.2-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.2-android1) (±136 MB).
+2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.10.3-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.3-android1) (±136 MB).
 3. Ketuk file APK dari file manager → **Install**. Bila Android meminta izin “install dari sumber tak dikenal”, izinkan sekali untuk aplikasi file manager kamu (ini pengaturan standar Android untuk semua APK di luar Play Store).
 
 APK ini **universal — satu file untuk semua perangkat**:
@@ -174,6 +174,9 @@ Bot yang diaktifkan per-grup (`is_allowed`) akan: memoderasi pelanggaran yang ak
 npm run check   # validasi sintaks semua file JS
 npm test        # unit test (node --test) + npm run check
 ```
+
+## 📝 Changelog — v1.10.3
+- **Log latar kini tidak mengotori prompt terminal (`terminal.js`, helper `pasangAntrianLogPrompt` di `util.js`):** selama terminal menunggu input (prompt menu / pertanyaan), log yang datang dari latar belakang (mis. dari handler WA / libsignal) ditahan dalam antrean (maks 500 baris) lalu dikuras sekaligus begitu input diterima / prompt selesai — baris prompt tidak lagi tertimpa log di tengah ketikan. Baris rutin libsignal `Decrypted message with closed session.` kini juga disaring dari log. APK-nya sudah dirilis mengikuti aturan versi repo: [`v1.10.3-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.3-android1) (snapshot source build ada di tag tersebut).
 
 ## 📝 Changelog — v1.10.2
 - **Menu terminal kini sadar status koneksi (`terminal.js`, helper `sudahTerhubungWA` di `util.js`):** sebelum perangkat terhubung — termasuk saat menunggu scan/pairing, saat terputus, atau sesi berakhir — header menu otomatis hanya menampilkan opsi tanpa WA (`[2]` info stiker, `[4]` Jarvis, `[8]` Tools Bonus, `[9]` ADB, `[10]` Video Lirik, `[11]` Backup, `[12]` Dashboard, `[13]` OSINT, plus `[6]`), sedangkan opsi WA (`[1]` Kirim Pesan, `[3]` Manajemen Grup, `[5]` Spam) disembunyikan dan **terbuka otomatis** begitu `ONLINE` (nomor menu tidak berubah). Soket WA untuk akun yang belum tertaut kini **ditunda** sampai user memilih **[6] → [4] Hubungkan perangkat** (QR / Pairing / Cloud API) — tidak lagi memaksa pilih metode login di awal start — dan menu tanpa WA tetap bisa dipakai selagi menunggu scan/pairing; mengetik `[1]/[3]/[5]` selagi belum terhubung dibalas penunjuk ke `[6]`. `WA_BOT_METODE=1|2` di env tetap menyambung otomatis di latar belakang (headless/APK). APK-nya sudah dirilis mengikuti aturan versi repo: [`v1.10.2-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.2-android1) (snapshot source build ada di tag tersebut).
