@@ -10,7 +10,7 @@ process.env.WA_GROUPS_CONFIG = path.join(os.tmpdir(), 'wa-bot-test-groups-' + pr
 process.env.WA_RATE_LIMIT_MS = '0';
 try { fs.unlinkSync(process.env.WA_GROUPS_CONFIG); } catch (_) {}
 
-const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, pengirimAdalahOwner, jidOwner, peranPengguna, punyaAksesPremium, normJid, nomorDariJid, tanggalYmdValid, ambilHttp, kunciPenggunaDariPesan } = require('../util');
+const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, hasilSaringBadMac, resetPeringatanBadMac, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, pengirimAdalahOwner, jidOwner, peranPengguna, punyaAksesPremium, normJid, nomorDariJid, tanggalYmdValid, ambilHttp, kunciPenggunaDariPesan } = require('../util');
 const { uraiEnv, muatEnv } = require('../env');
 const { kirimPesanAman } = require('../opsi1_pesan');
 const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
@@ -105,6 +105,27 @@ test('antrian log prompt: log latar ditahan selama prompt aktif lalu dikuras', (
     console.log = asliLog;
     console.warn = asliWarn;
   }
+});
+
+test('saring Bad MAC: 1 peringatan/5 mnt, sisanya ditelan; baris lain lolos', () => {
+  resetPeringatanBadMac();
+  const t0 = 1000000000;
+  const pertama = hasilSaringBadMac(['Failed to decrypt message with any known session...'], t0);
+  assert.match(pertama, /^\[SESI WA\] ⚠️ Bad MAC/);
+  assert.match(pertama, /identity-key-/);
+  // Pengulangan (termasuk panggilan "Session error:" 2-argumen dgn stack) ditelan.
+  assert.equal(hasilSaringBadMac(['Session error:Error: Bad MAC', 'at Object.verifyMAC ...'], t0 + 1000), '');
+  assert.equal(hasilSaringBadMac(['Failed to decrypt message with any known session...'], t0 + 299999), '');
+  // Setelah jeda 5 menit: peringatan muncul lagi.
+  assert.match(hasilSaringBadMac(['Failed to decrypt message with any known session...'], t0 + 300000), /Bad MAC/);
+  // Bukan Bad MAC -> null (teruskan apa adanya).
+  assert.equal(hasilSaringBadMac(['Session error:Error: No matching sessions found'], t0 + 400000), null);
+  assert.equal(hasilSaringBadMac(['pesan biasa']), null);
+  assert.equal(hasilSaringBadMac([new Error('Bad MAC')]), null);
+  assert.equal(hasilSaringBadMac([]), null);
+  // Teks peringatan sendiri tidak ikut tersaring saat antrian dikuras.
+  assert.equal(hasilSaringBadMac([pertama], t0 + 900000), null);
+  resetPeringatanBadMac();
 });
 
 test('daftar & hapus akun sesi: hanya folder, traversal & bukan-folder ditolak', () => {

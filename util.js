@@ -116,12 +116,40 @@ function logLibsignalRutin(teks) {
   return LOG_LIBSIGNAL_RUTIN.some((p) => t === p || t.startsWith(p + ' ') || t.startsWith(p + ':'));
 }
 
+// "Bad MAC" libsignal: kunci sesi Signal satu pengirim sudah tidak sinkron
+// dengan kuncinya saat ini (mis. WA pengirim diinstall ulang / ganti
+// perangkat / identitasnya berubah) — pesan masuknya gagal didekripsi.
+// Untuk SETIAP pesan seperti itu libsignal menumpahkan 2 baris console.error
+// ("Failed to decrypt message with any known session..." + "Session error:"
+// beserta stack trace), yang menenggelamkan menu & tools terminal. Baris
+// Bad MAC karena itu tidak diteruskan apa adanya: satu baris peringatan
+// berisi cara memperbaikinya (maks 1x per 5 menit), sisanya ditelan —
+// termasuk argumen stack trace pada panggilan "Session error:". Peringatan
+// diawali "[SESI WA]" agar tidak ikut tersaring saat antrian prompt dikuras.
+// null = bukan Bad MAC (teruskan), '' = telan, string = tampilkan ini saja.
+let _badMacTerakhirDicatat = 0;
+const _JEDA_PERINGATAN_BAD_MAC_MS = 300000;
+function hasilSaringBadMac(args, kiniMs) {
+  const teks = typeof args?.[0] === 'string' ? args[0] : '';
+  const badMac = teks.startsWith('Failed to decrypt message with any known session')
+    || (teks.startsWith('Session error:') && teks.includes('Bad MAC'));
+  if (!badMac) return null;
+  const kini = kiniMs === undefined ? Date.now() : kiniMs;
+  if (kini - _badMacTerakhirDicatat < _JEDA_PERINGATAN_BAD_MAC_MS) return '';
+  _badMacTerakhirDicatat = kini;
+  return '[SESI WA] ⚠️ Bad MAC: kunci Signal sesi seorang pengirim sudah tidak sinkron — pesan masuknya gagal dibuka bot (tools dari chat orang itu tidak jalan). Perbaikan: hentikan bot, hapus file sesi pengirim tsb dari folder sesi akun (session-<id>_*.json, identity-key-<id>_*.json, sender-key-*--<id>_*.json), lalu jalankan bot lagi. Pengulangan log Bad MAC disembunyikan sementara.';
+}
+function resetPeringatanBadMac() { _badMacTerakhirDicatat = 0; }
+
 function pasangFilterLogLibsignal() {
   if (console.__filterLibsignalDipasang) return;
   console.__filterLibsignalDipasang = true;
-  for (const metode of ['info', 'warn', 'log']) {
+  for (const metode of ['info', 'warn', 'log', 'error']) {
     const asli = console[metode].bind(console);
     console[metode] = (...args) => {
+      const saring = hasilSaringBadMac(args);
+      if (saring === '') return;
+      if (saring) return asli(saring);
       if (typeof args[0] === 'string' && logLibsignalRutin(args[0])) return;
       asli(...args);
     };
@@ -141,6 +169,12 @@ function pasangAntrianLogPrompt(promptAktif) {
     console[metode] = (...args) => {
       const aktif = typeof promptAktif === 'function' ? promptAktif() : promptAktif;
       if (!aktif) return asli[metode](...args);
+      const saring = hasilSaringBadMac(args);
+      if (saring === '') return;
+      if (saring) {
+        if (antrean.length < 500) antrean.push({ metode: 'warn', args: [saring] });
+        return;
+      }
       if (typeof args[0] === 'string' && logLibsignalRutin(args[0])) return;
       if (antrean.length < 500) antrean.push({ metode, args });
     };
@@ -381,4 +415,4 @@ async function probeBinary(file, args = ['--version'], opsi = {}) {
   try { return await jalankanBinary(file, args, opsi); } catch (_) { return null; }
 }
 
-module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner, daftarModerator, nomorPengirim, peranPengguna, punyaAksesPremium, normJid, nomorDariJid, tanggalYmdValid, ambilHttp, jalankanBinary, probeBinary };
+module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, hasilSaringBadMac, resetPeringatanBadMac, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner, daftarModerator, nomorPengirim, peranPengguna, punyaAksesPremium, normJid, nomorDariJid, tanggalYmdValid, ambilHttp, jalankanBinary, probeBinary };
