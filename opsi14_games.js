@@ -271,9 +271,10 @@ async function prosesGames(sock, msg, log = console.log, deps = {}) {
   const jid = msg.key.remoteJid;
   const mc = msg.message || {};
   const teks = (mc.conversation || mc.extendedTextMessage?.text || '').trim();
-  const sender = jidDinormal(msg.key.participant || msg.key.participantPn || jid);
+  const sender = jidDinormal(msg.key.participant || msg.key.participantPn || (jid.endsWith('@g.us') ? '' : jid));
   const balas = (t, mentions) => sock.sendMessage(jid, mentions ? { text: t, mentions } : { text: t }, { quoted: msg }).catch(() => {});
   const cmd = uraiPerintahGame(teks);
+  if (!sender && cmd) return false;
 
   // Pengirim AFK mengirim pesan apa pun (bukan perintah afk) -> AFK batal otomatis.
   if (ambilAFK(jid, sender) && !(cmd && (cmd.perintah === 'afk' || cmd.perintah === 'unafk'))) {

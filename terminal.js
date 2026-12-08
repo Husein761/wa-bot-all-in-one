@@ -303,13 +303,13 @@ async function menuOpsi3() {
   const daftar = semuaGrup.filter((g) => botAdalahAdmin(gs[g.group_jid], sock) === true);
   if (!daftar.length) {
     if (!Object.keys(gs).length) return console.log('Belum ada grup terdeteksi / data grup dari WhatsApp masih kosong — coba lagi sebentar.');
-    console.log('ℹ️ Tidak ada grup di mana bot sudah jadi admin' + (semuaGrup.length ? ' (' + semuaGrup.length + ' grup terdeteksi, bot di semuanya bukan admin)' : '') + '.');
+    console.log('ℹ️ Tidak ada grup di mana bot sudah jadi admin' + (Object.keys(gs).length ? ' (' + Object.keys(gs).length + ' grup terdeteksi dari WhatsApp, bot di semuanya bukan admin)' : '') + '.');
     return console.log('   Jadikan bot admin di grup tsb dulu (WhatsApp: Info Grup > Anggota > nama bot), lalu buka menu 3 lagi.');
   }
   console.log('ℹ️ Hanya grup tempat bot sudah ADMIN yang ditampilkan (' + daftar.length + ' grup):');
 
   daftar.forEach((g, idx) => {
-    console.log(' [' + (idx + 1) + '] ' + g.group_name + ' | Bot:ADMIN | Aktif:' + (g.is_allowed ? 'YA' : 'TIDAK') + ' | Link:' + (g.anti_link ? 'ON' : 'OFF') + ' | Channel:' + (g.anti_channel ? 'ON' : 'OFF') + ' | Fwd:' + (g.anti_forward ? 'ON' : 'OFF') + ' | Virtex:' + (g.anti_virtex ? 'ON' : 'OFF') + ' | Spam:' + (g.anti_spam ? 'ON' : 'OFF') + ' | Delete:' + (g.anti_delete ? 'ON' : 'OFF') + ' | Toxic:' + (g.anti_toxic ? 'ON' : 'OFF') + ' | MaxWarn:' + g.max_warns);
+    console.log(' [' + (idx + 1) + '] ' + (g.group_name || g.group_jid) + ' | Bot:ADMIN | Aktif:' + (g.is_allowed ? 'YA' : 'TIDAK') + ' | Link:' + (g.anti_link ? 'ON' : 'OFF') + ' | Channel:' + (g.anti_channel ? 'ON' : 'OFF') + ' | Fwd:' + (g.anti_forward ? 'ON' : 'OFF') + ' | Virtex:' + (g.anti_virtex ? 'ON' : 'OFF') + ' | Spam:' + (g.anti_spam ? 'ON' : 'OFF') + ' | Delete:' + (g.anti_delete ? 'ON' : 'OFF') + ' | Toxic:' + (g.anti_toxic ? 'ON' : 'OFF') + ' | MaxWarn:' + g.max_warns);
     const kickAktif = [['kick_link', 'link'], ['kick_channel', 'channel'], ['kick_forward', 'forward'], ['kick_virtex', 'virtex'], ['kick_spam', 'spam'], ['kick_toxic', 'toxic'], ['kick_sticker', 'sticker'], ['kick_media', 'media'], ['kick_mention', 'mention'], ['kick_telp', 'telepon'], ['kick_emoji', 'emoji']].filter(([f]) => g[f]).map(([, n]) => n).join(', ') || '-';
     const antiBaru = [['anti_sticker', 'sticker'], ['anti_media', 'media'], ['anti_mention', 'mention'], ['anti_telp', 'telepon'], ['anti_emoji', 'emoji']].filter(([f]) => g[f]).map(([, n]) => n).join(', ') || '-';
     const waGrup = gs[g.group_jid];
@@ -1118,6 +1118,14 @@ invalidasiMetadataGrup(u.id);
 // Laporkan ke chat pribadi owner bila bot dimasukkan/dikeluarkan/dijadikan admin.
 logPerubahanKeanggotaanBot(soketIni, u, console.log).catch((e) => console.log('[OPSI 16] Gagal log owner:', e.message));
 prosesMemberGrup(soketIni, u).catch((e) => console.log('[OPSI 3] Gagal proses member grup:', e.message));
+});
+sock.ev.on('groups.update', (updates) => {
+if (gen !== generasiSoket) return;
+// Nama/deskripsi grup berubah di WA: segarkan config & cache metadata agar
+// nama grup di terminal/dashboard/panel tidak basi (atau kosong).
+for (const u of updates || []) {
+if (u?.id && u.subject) { getG(u.id, u.subject); invalidasiMetadataGrup(u.id); }
+}
 });
 sock.ev.on('group.join-request', (u) => {
 if (gen !== generasiSoket) return;

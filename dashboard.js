@@ -16,6 +16,13 @@ function escHtml(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Daftar grup untuk dashboard: hanya grup (@g.us). Config juga menyimpan
+// state per chat pribadi (@lid/@s.whatsapp.net, mis. ai_auto) — itu bukan
+// grup dan tidak boleh tampil di daftar grup.
+function daftarGrupDashboard() {
+  return Object.values(loadG()).filter((g) => String(g.group_jid || '').endsWith('@g.us'));
+}
+
 function tokenValid(req, url, token) {
   if (!token) return true;
   const dariQuery = url.searchParams.get('token');
@@ -105,13 +112,13 @@ async function buatServerDashboard(opsi = {}) {
           ramProsesMb: Math.round(process.memoryUsage().rss / 1048576),
           uptimeDetik: Math.round(process.uptime()),
           jadwalBroadcast: jadwalBroadcast.size,
-          jumlahGrup: Object.keys(loadG()).length
+          jumlahGrup: daftarGrupDashboard().length
         }));
       }
       if (req.method === 'GET' && url.pathname === '/api/groups') {
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        return res.end(JSON.stringify(Object.values(loadG()).map((g) => ({
-          jid: g.group_jid, nama: g.group_name, is_allowed: !!g.is_allowed,
+        return res.end(JSON.stringify(daftarGrupDashboard().map((g) => ({
+          jid: g.group_jid, nama: g.group_name || g.group_jid, is_allowed: !!g.is_allowed,
           ai_auto: !!g.ai_auto, expired: g.expired_date || '', anti_link: !!g.anti_link
         }))));
       }
@@ -119,7 +126,7 @@ async function buatServerDashboard(opsi = {}) {
         const st = getState() || {};
         let qrDataUrl = '';
         if (st.qr) { try { qrDataUrl = await QRCode.toDataURL(String(st.qr), { width: 440, margin: 1 }); } catch (_) {} }
-        const daftarGrup = Object.values(loadG()).map((g) => ({
+        const daftarGrup = daftarGrupDashboard().map((g) => ({
           jid: g.group_jid, nama: g.group_name || g.group_jid,
           is_allowed: !!g.is_allowed, ai_auto: !!g.ai_auto, expired: g.expired_date || ''
         }));

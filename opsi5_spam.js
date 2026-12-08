@@ -1,16 +1,11 @@
 const { jidDariTarget, spinTeks, tunggu } = require('./util');
-const { ambilMetadataGrup } = require('./opsi3_grup');
+const { ambilMetadataGrup, sameUser, normJid } = require('./opsi3_grup');
 
 const spamAktif = new Set();
 // target JID -> { controller, initiator, grupJid } — untuk ".stopspam" & Ctrl+C terminal.
 const kendaliSpam = new Map();
 
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
-
-function sameUser(p, sender) {
-  if (!p || !sender) return false;
-  return [p.id, p.jid, p.lid, p.phoneNumber].some((v) => v && v === sender);
-}
 
 function adaSpamAktif() {
   return spamAktif.size > 0;
@@ -91,7 +86,7 @@ async function prosesSpam(sock, msg, log = console.log) {
   if (!jid || !jid.endsWith('@g.us')) return false;
   const mc = msg.message || {};
   const txt = (mc.conversation || mc.extendedTextMessage?.text || '').trim();
-  const sender = msg.key.participant || msg.participant;
+  const sender = msg.key.participant || msg.key.participantPn || msg.participant;
   if (!sender) return false;
 
   // .stopspam — hentikan spam ke user yang ditag, atau semua spam milik grup ini.
@@ -105,7 +100,7 @@ async function prosesSpam(sock, msg, log = console.log) {
       return true;
     }
     const info = kendaliSpam.get(targetAktif);
-    const bolehStop = info.initiator === sender;
+    const bolehStop = !!info.initiator && normJid(info.initiator) === normJid(sender);
     let isAdm = bolehStop;
     if (!isAdm) {
       const meta = await ambilMetadataGrup(sock, jid).catch(() => null);

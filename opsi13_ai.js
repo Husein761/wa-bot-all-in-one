@@ -18,7 +18,7 @@ const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
 const { cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, streamKeBuffer, idUnik, punyaAksesPremium, jedaRateLimitMs } = require('./util');
 const { mediaDariPesan, teksPesan } = require('./opsi2_stiker');
 const { sumberMediaDariPesan, transkripOtomatis, uraiSrt, cekWhisper } = require('./opsi10_video');
-const { getG, updG } = require('./opsi3_grup');
+const { updG, peekG } = require('./opsi3_grup');
 const { gameAktif } = require('./opsi14_games');
 
 function modelAman(nilai, bawaan) {
@@ -447,7 +447,7 @@ async function prosesAutoAI(sock, msg, log = console.log, deps = {}) {
   const cmd = uraiAutoAI(teks);
 
   if (cmd) {
-    const st = getG(jid);
+    const st = peekG(jid) || { ai_auto: false };
     if (!cmd.arg) {
       await balas('🤖 *Auto-Reply AI* di chat ini: ' + (st.ai_auto ? 'NYALA 🟢' : 'MATI ⚪') + '\nAtur: *.aiauto on* / *.aiauto off*' + (jid.endsWith('@g.us') ? ' (khusus admin grup)' : ''));
       return true;
@@ -468,7 +468,9 @@ async function prosesAutoAI(sock, msg, log = console.log, deps = {}) {
 
   // Auto-reply: hanya teks biasa, chat yang diaktifkan, AI terkonfigurasi,
   // dan tidak sedang ada game aktif (jawaban game jangan ditelan AI).
-  const st = getG(jid);
+  // peekG: membaca status untuk SETIAP pesan tidak boleh membuat entri
+  // config baru untuk chat yang belum pernah diatur.
+  const st = peekG(jid) || { ai_auto: false };
   if (!st.ai_auto) return false;
   if (!teks || /^[!./]/.test(teks) || teks.length < 2 || teks.length > 2000) return false;
   if (jid.endsWith('@g.us') && gameAktif.has(jid)) return false;

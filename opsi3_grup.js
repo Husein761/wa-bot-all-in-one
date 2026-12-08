@@ -71,7 +71,7 @@ const normJid = (v) => (typeof v === 'string' ? v.replace(/:\d+@/, '@') : v);
 function sameUser(p, sender) {
   if (!p || !sender) return false;
   const s = normJid(sender);
-  return [p.id, p.jid, p.lid, p.phoneNumber].some((v) => v && normJid(v) === s);
+  return [p.id, p.jid, p.lid, p.phoneNumber, p.pn, p.participantPn].some((v) => v && normJid(v) === s);
 }
 
 // Apakah akun bot sendiri sudah jadi admin di grup ini?
@@ -83,7 +83,7 @@ function sameUser(p, sender) {
 function botAdalahAdmin(meta, sock) {
   const user = sock?.user;
   if (!user || !Array.isArray(meta?.participants) || !meta.participants.length) return null;
-  const kandidat = [user.id, user.lid].filter(Boolean);
+  const kandidat = [user.id, user.lid, user.jid, user.phoneNumber].filter(Boolean);
   if (!kandidat.length) return null;
   const part = meta.participants.find((p) => kandidat.some((k) => sameUser(p, k)));
   if (!part) return null;
@@ -92,8 +92,9 @@ function botAdalahAdmin(meta, sock) {
 
 const PESAN_BOT_BUKAN_ADMIN = '⛔ Bot belum menjadi admin di grup ini — manajemen grup hanya aktif bila bot sudah jadi admin. Jadikan bot admin dulu (Info Grup > Anggota), lalu coba lagi.';
 
-// Perintah Opsi 3 (manajemen grup). Perintah non-manajemen (!s/!a/!ping/.spam/
-// .menu/.rvo, dll) tetap boleh jalan di grup tempat bot bukan admin.
+// Perintah Opsi 3 (manajemen grup). Di grup tempat bot terverifikasi bukan
+// admin, prosesGrup menahan SEMUA pesan (gate botAdmin di bawah) — perintah
+// non-manajemen hanya lolos bila status admin bot tidak bisa dipastikan.
 const PERINTAH_MANAJEMEN_GRUP = new Set([
   'antilink', 'antichannel', 'antiforward', 'antivirtex', 'antispam', 'antidelete',
   'antitoxic', 'antisticker', 'antimedia', 'antimention', 'antitelepon', 'antitelp',
@@ -264,26 +265,45 @@ const DEFAULTS_GRUP = {
   expired_date: '', skor_game: {}, ai_auto: false, progres_pengguna: {}
 };
 
-function getG(jid, name = 'Grup') {
+// Nama grup hanya disimpan/diperbarui dari nilai bermakna (subject asli WA).
+// Dulu default-nya teks "Grup": getG(jid)/updG() tanpa nama menimpa nama asli
+// kembali jadi "Grup" di setiap update (XP RPG, skor game, toggle panel,
+// dashboard, terminal) — semua grup akhirnya bernama "Grup".
+function namaGrupBermakna(name, jid) {
+  const n = String(name || '').trim();
+  return n && n !== jid ? n : null;
+}
+function getG(jid, name = null) {
   const c = loadG();
+  const nama = namaGrupBermakna(name, jid);
   let berubah = false;
   if (!c[jid]) {
-    c[jid] = { group_jid: jid, group_name: name, ...DEFAULTS_GRUP, warnings: {} };
+    c[jid] = { group_jid: jid, group_name: nama || '', ...DEFAULTS_GRUP, warnings: {} };
     berubah = true;
   } else {
     for (const [k, v] of Object.entries(DEFAULTS_GRUP)) {
       if (c[jid][k] === undefined) { c[jid][k] = v; berubah = true; }
     }
     if (!c[jid].warnings) { c[jid].warnings = {}; berubah = true; }
-    if (name && c[jid].group_name !== name) { c[jid].group_name = name; berubah = true; }
+    if (nama && c[jid].group_name !== nama) { c[jid].group_name = nama; berubah = true; }
   }
   if (berubah) saveG(c);
   return c[jid];
 }
 
-function updG(jid, u) {
+// Baca config tanpa membuat entri baru / menulis file (untuk jalur read-only
+// seperti cek is_allowed & auto-AI di setiap pesan — dulu getG() mengotori
+// config dengan entri @lid/@newsletter/status@broadcast bernama "Grup").
+function peekG(jid) {
+  return loadG()[jid] || null;
+}
+
+function updG(jid, u = {}) {
   const c = loadG();
-  c[jid] = { ...getG(jid), ...u };
+  const cur = getG(jid);
+  const patched = { ...cur, ...u };
+  if (!namaGrupBermakna(u.group_name, jid)) patched.group_name = cur.group_name || '';
+  c[jid] = patched;
   saveG(c);
   return c[jid];
 }
@@ -534,6 +554,19 @@ async function prosesGrup(sock, msg, log = console.log) {
     return true;
   }
 
+  // Bot terverifikasi BUKAN admin di grup ini: bot diam total di grup tsb —
+  // pesan dikonsumsi di sini supaya handler lain (stiker/AI/game/RPG/spam/
+  // downloader/dokumen) tidak ikut berjalan. Admin grup yang mencoba
+  // .panel/perintah manajemen tetap dibalas penjelasan (sekali per pesan).
+  if (botAdmin === false) {
+    const cmdGate = (txt.replace(/^[.!\/]/, '').split(/\s+/)[0] || '').toLowerCase();
+    const isManajemen = cmdGate === 'panel' || cmdGate === 'penel' || PERINTAH_MANAJEMEN_GRUP.has(cmdGate);
+    if (isAdm && isManajemen && /^[!./]/.test(txt)) {
+      await sock.sendMessage(jid, { text: PESAN_BOT_BUKAN_ADMIN }, { quoted: msg }).catch(() => {});
+    }
+    return true;
+  }
+
   // Simpan teks/media ke cache untuk fitur Anti-Delete (perintah bot dilewati).
   // Media hanya dicatat label+caption-nya — isi berkasnya tidak disimpan di memori.
   if (msg.key?.id && !RE_PERINTAH_BOT.test(txt)) {
@@ -674,9 +707,11 @@ async function prosesGrup(sock, msg, log = console.log) {
     }
   }
 
-  // Grup nonaktif: moderasi & perintah admin lain mati, tapi tool lain (!s/!a/Jarvis/.spam)
-  // tetap boleh jalan lewat handler berikutnya di terminal.js.
-  if (!st.is_allowed) return false;
+  // Grup dinonaktifkan owner (terminal menu 3 / dashboard): bot diam total
+  // di grup ini — pesan dikonsumsi supaya handler lain (!s/!a/Jarvis/.spam/
+  // game/RPG/AI) tidak ikut berjalan. (.menu/.rvo/.panel di atas tetap boleh
+  // agar admin bisa melihat bantuan & mengatur panel dari chat.)
+  if (!st.is_allowed) return true;
 
   // =====================================================================
   // PERINTAH MANAJEMEN GRUP (KHUSUS ADMIN GRUP - SUPPORT . DAN !)
@@ -1200,10 +1235,11 @@ return true;
 return false;
 }
 if (isAdm) return false;
-// Bot bukan admin: moderasi (hapus pesan/warn/kick) tidak bisa dijalankan —
-// lewati semua, supaya tidak menumpuk warn yang tidak pernah bisa dieksekusi.
-// Handler lain (stiker/Jarvis/spam) tetap boleh memproses pesan ini.
-if (botAdmin === false) return false;
+// Bot bukan admin terverifikasi sudah ditahan di gate atas; di sini moderasi
+// hanya jalan bila bot TERBUKTI admin. Status tak diketahui (null) tidak
+// boleh menumpuk warn yang tidak pernah bisa dieksekusi — lewati moderasi,
+// tapi handler lain tetap boleh memproses pesan ini.
+if (botAdmin !== true) return false;
 // =====================================================================
 // MODERASI OTOMATIS UNTUK ANGGOTA NON-ADMIN
 // =====================================================================
@@ -1303,10 +1339,13 @@ async function prosesPermintaanGabung(sock, evt, log = console.log) {
 
 async function prosesMemberGrup(sock, { id, participants, action }) {
 invalidasiMetadataGrup(id);
-const st = getG(id);
-if (!st.is_allowed) return;
 const meta = await ambilMetadataGrup(sock, id);
-const gn = meta?.subject || 'Grup';
+const st = getG(id, meta?.subject || null);
+if (!st.is_allowed) return;
+// Bot terverifikasi bukan admin: jangan kirim welcome/leave & jangan
+// auto-approve di grup ini (konsisten dengan gate diam-total di prosesGrup).
+if (botAdalahAdmin(meta, sock) === false) return;
+const gn = (meta?.subject || '').trim() || st.group_name || id;
 for (const u of participants) {
 const jidUser = typeof u === 'string' ? u : (u?.id || u?.jid || u?.lid || u?.phoneNumber || '');
 if (!jidUser) continue;
@@ -1320,4 +1359,4 @@ if (action === 'add' && st.welcome_msg) await sock.sendMessage(id, { text: st.we
 if (action === 'remove' && st.leave_msg) await sock.sendMessage(id, { text: st.leave_msg.replace(/{user}/g, tag).replace(/{group}/g, gn), mentions: [jidUser] }).catch(() => {});
 }
 }
-module.exports = { loadG, getG, updG, saveG, prosesGrup, prosesMenuPrivat, teksMenuWA, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, botAdalahAdmin, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks, grupSudahExpired, tanggalAkhirExpired, teksStatusExpired, tanganiGrupExpired, prosesGrupKedaluwarsa };
+module.exports = { loadG, getG, updG, saveG, peekG, namaGrupBermakna, sameUser, normJid, prosesGrup, prosesMenuPrivat, teksMenuWA, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, botAdalahAdmin, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks, grupSudahExpired, tanggalAkhirExpired, teksStatusExpired, tanganiGrupExpired, prosesGrupKedaluwarsa };

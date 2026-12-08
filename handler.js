@@ -63,7 +63,7 @@ async function prosesBatchPesan(sock, messages, log = console.log, deps = {}) {
     if (!msg.message || msg.key.fromMe) continue;
     catatStatistik('pesan');
     // XP leveling grup: dicatat untuk semua pesan grup (tidak mengonsumsi).
-    try { (deps.catatXP || catatXPChat)(sock, msg, deps); } catch (_) {}
+    try { await (deps.catatXP || catatXPChat)(sock, msg, deps); } catch (_) {}
     try {
       if (await tahap.prosesGrup(sock, msg, log)) continue;
       if (await tahap.prosesMenuPrivat(sock, msg)) continue;

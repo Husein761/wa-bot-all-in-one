@@ -12,7 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const { getG, updG } = require('./opsi3_grup');
+const { getG, updG, peekG, ambilMetadataGrup, botAdalahAdmin } = require('./opsi3_grup');
 const { idUnik, catatStatistik } = require('./util');
 const { escapeDrawtext } = require('./opsi10_video');
 const { cekFFmpeg } = require('./opsi2_stiker');
@@ -72,12 +72,22 @@ function simpanProgres(jidGrup, sender, patch) {
 
 // XP dari aktivitas chat: +2/pesan, cooldown 60 dtk per (grup,pengguna).
 // Mengembalikan progres terbaru + flag naikLevel; handler memanggil ini
-// untuk setiap pesan grup (tidak mengonsumsi pesan).
+// untuk setiap pesan grup (tidak mengonsumsi pesan). Async karena gate-nya
+// memeriksa metadata grup (cache 60 dtk): grup yang dinonaktifkan owner
+// (is_allowed=false) atau tempat bot terverifikasi bukan admin tidak
+// mendapat XP/notif level — bot diam total di sana.
 const xpTerakhirDiberi = new Map();
-function catatXPChat(sock, msg, deps = {}) {
+async function catatXPChat(sock, msg, deps = {}) {
   const jid = msg?.key?.remoteJid || '';
   if (!jid.endsWith('@g.us')) return null;
-  const sender = msg.key.participant || msg.key.participantPn || jid;
+  const sender = String(msg.key.participant || msg.key.participantPn || '').replace(/:\d+@/, '@');
+  if (!sender) return null;
+  const st = peekG(jid);
+  if (st && st.is_allowed === false) return null;
+  if (sock && typeof sock.groupMetadata === 'function') {
+    const meta = await ambilMetadataGrup(sock, jid).catch(() => null);
+    if (botAdalahAdmin(meta, sock) === false) return null;
+  }
   const kini = deps.now !== undefined ? deps.now : Date.now();
   const kunci = jid + '|' + sender;
   if (kini - (xpTerakhirDiberi.get(kunci) || 0) < 60000) return null;
@@ -163,7 +173,8 @@ async function prosesRPG(sock, msg, log = console.log, deps = {}) {
   if (!m) return false;
   const cmd = m[1].toLowerCase();
   const sisa = teks.slice(m[0].length).trim();
-  const sender = String(msg.key.participant || msg.key.participantPn || jid).replace(/:\d+@/, '@');
+  const sender = String(msg.key.participant || msg.key.participantPn || '').replace(/:\d+@/, '@');
+  if (!sender) return false;
   const balas = (t, mentions) => sock.sendMessage(jid, mentions ? { text: t, mentions } : { text: t }, { quoted: msg }).catch(() => {});
   const sekarang = deps.now !== undefined ? deps.now : Date.now();
   const rng = deps.rng || Math.random;

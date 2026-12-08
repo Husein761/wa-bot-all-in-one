@@ -14,7 +14,7 @@ const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, pasangAntr
 const { uraiEnv, muatEnv } = require('../env');
 const { kirimPesanAman } = require('../opsi1_pesan');
 const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
-const { loadG, getG, updG, ambilMetadataGrup, invalidasiMetadataGrup, prosesGrup, prosesMenuPrivat, teksMenuWA, botAdalahAdmin, labelStatusAksiPeserta, kodeInviteDariTeks, grupSudahExpired, teksStatusExpired } = require('../opsi3_grup');
+const { loadG, getG, updG, peekG, ambilMetadataGrup, invalidasiMetadataGrup, prosesGrup, prosesMenuPrivat, teksMenuWA, botAdalahAdmin, labelStatusAksiPeserta, kodeInviteDariTeks, grupSudahExpired, teksStatusExpired } = require('../opsi3_grup');
 const { kirimSpam, prosesSpam, adaSpamAktif } = require('../opsi5_spam');
 const { mediaDariPesan, teksPesan, perintahStiker, webpDariFoto, webpDanAudioDariVideo, prosesStiker, cekDurasiAnimasi, durasiDariBuffer } = require('../opsi2_stiker');
 const { execFileSync, spawnSync } = require('node:child_process');
@@ -641,17 +641,18 @@ test('grup: bot admin -> moderasi anti-link tetap jalan (warn naik)', async () =
   assert.equal(loadG()[JID_GRUP_UJI].warnings['628222@s.whatsapp.net'], 1);
 });
 
-test('grup: bot BUKAN admin -> moderasi mati, panel & perintah manajemen ditolak, tool lain lolos', async () => {
+test('grup: bot BUKAN admin -> bot diam total, panel & perintah manajemen ditolak', async () => {
   updG(JID_GRUP_UJI, { is_allowed: true, anti_link: true, kick_link: false, warnings: {}, max_warns: 3 });
   const sock = sockBotBukanAdmin();
 
-  // Moderasi: link dari anggota biasa tidak dihapus, tidak kena warn, handler lain boleh lanjut (false).
+  // Moderasi: link dari anggota biasa tidak dihapus, tidak kena warn, dan
+  // pesan dikonsumsi prosesGrup (true) supaya handler lain tidak berjalan.
   invalidasiMetadataGrup(JID_GRUP_UJI);
   const msgLink = {
     key: { remoteJid: JID_GRUP_UJI, participant: '628222@s.whatsapp.net', id: 'BOTNONADM1' },
     message: { conversation: 'cek https://chat.whatsapp.com/abc' }
   };
-  assert.equal(await prosesGrup(sock, msgLink, () => {}), false);
+  assert.equal(await prosesGrup(sock, msgLink, () => {}), true);
   assert.equal(sock.sent.length, 0);
   assert.deepEqual(loadG()[JID_GRUP_UJI].warnings, {});
 
@@ -666,9 +667,37 @@ test('grup: bot BUKAN admin -> moderasi mati, panel & perintah manajemen ditolak
   assert.match(rKelola.terakhir.payload.text, /Bot belum menjadi admin/);
   assert.equal(loadG()[JID_GRUP_UJI].max_warns, 3);
 
-  // Perintah non-manajemen (Jarvis/stiker) tidak ditangkap prosesGrup.
+  // Perintah non-manajemen (Jarvis/stiker) juga ditelan: bot diam total di
+  // grup tempat ia bukan admin, tanpa membalas apa pun ke pengirim biasa.
+  const sebelum = sock.sent.length;
   const rTool = await jalankanGrup(sock, '!ping');
-  assert.equal(rTool.hasil, false);
+  assert.equal(rTool.hasil, true);
+  assert.equal(sock.sent.length, sebelum);
+});
+
+test('grup: is_allowed=false -> pesan dikonsumsi prosesGrup, tool lain diam', async () => {
+  updG(JID_GRUP_UJI, { is_allowed: false, warnings: {} });
+  const sock = sockGrupWA();
+  const r = await jalankanGrup(sock, '!ping');
+  assert.equal(r.hasil, true);
+  assert.equal(sock.sent.length, 0);
+  updG(JID_GRUP_UJI, { is_allowed: true });
+});
+
+test('nama grup: updG/getG tanpa nama tidak menimpa nama asli WA', () => {
+  const jid = '555001@g.us';
+  getG(jid, 'Nama Grup Asli');
+  updG(jid, { anti_link: true });
+  assert.equal(getG(jid).group_name, 'Nama Grup Asli');
+  assert.equal(getG(jid).anti_link, true);
+  getG(jid, jid);
+  assert.equal(getG(jid).group_name, 'Nama Grup Asli', 'nama=JID sendiri diabaikan');
+  getG(jid, 'Nama Baru');
+  assert.equal(getG(jid).group_name, 'Nama Baru');
+  updG(jid, { group_name: 'Lewat updG' });
+  assert.equal(getG(jid).group_name, 'Lewat updG');
+  assert.equal(peekG('555999@g.us'), null, 'peekG tidak membuat entri');
+  assert.equal(loadG()['555999@g.us'], undefined);
 });
 
 // --- Opsi 10: Video Lirik Otomatis (OLED Code) -------------------------------
@@ -1528,14 +1557,38 @@ test('rpg xp chat: +2/pesan dengan cooldown 60 dtk & notif naik level', async ()
   const sock = sockPalsu();
   simpanProgres(grup, sender, { xp: 49, koin: 10 });
   const m1 = msgGrupUji(grup, sender, 'halo');
-  const hasil1 = catatXPChat(sock, m1, { now: 1000000 });
+  const hasil1 = await catatXPChat(sock, m1, { now: 1000000 });
   assert.equal(hasil1.xp, 51);
   assert.equal(hasil1.naikLevel, true);
   assert.ok(sock.sent.some((s) => /naik level ke \*2\*/.test(s.payload.text || '')));
-  assert.equal(catatXPChat(sock, m1, { now: 1001000 }), null, 'masih cooldown 60 dtk');
-  const hasil3 = catatXPChat(sock, m1, { now: 1065000 });
+  assert.equal(await catatXPChat(sock, m1, { now: 1001000 }), null, 'masih cooldown 60 dtk');
+  const hasil3 = await catatXPChat(sock, m1, { now: 1065000 });
   assert.equal(hasil3.xp, 53);
   assert.equal(ambilProgres(grup, sender).xp, 53);
+});
+
+test('rpg xp chat: grup nonaktif / bot bukan admin tidak mendapat XP', async () => {
+  xpTerakhirDiberi.clear();
+  const grupNonaktif = '888103@g.us';
+  const sender = '628111@s.whatsapp.net';
+  const sock = sockPalsu();
+  updG(grupNonaktif, { is_allowed: false });
+  assert.equal(await catatXPChat(sock, msgGrupUji(grupNonaktif, sender, 'halo'), { now: 2000000 }), null);
+  assert.equal((peekG(grupNonaktif).progres_pengguna || {})[sender], undefined, 'tanpa entri progres palsu');
+
+  const grupBukanAdmin = '888104@g.us';
+  const sockBukanAdmin = sockGrupWA({
+    groupMetadata: async () => ({
+      id: grupBukanAdmin, subject: 'Grup Bukan Admin',
+      participants: [
+        { id: '628111@s.whatsapp.net', admin: 'admin' },
+        { id: '628999@s.whatsapp.net' }
+      ]
+    })
+  });
+  invalidasiMetadataGrup(grupBukanAdmin);
+  assert.equal(await catatXPChat(sockBukanAdmin, msgGrupUji(grupBukanAdmin, sender, 'halo'), { now: 2000000 }), null);
+  assert.equal(peekG(grupBukanAdmin), null, 'tidak membuat entri config untuk grup yang ditahan');
 });
 
 test('rpg ekonomi: daily/work cooldown, slot menang-kalah, transfer antar anggota', async () => {
@@ -1750,6 +1803,11 @@ test('dashboard: api status butuh token, halaman memuat QR & grup, POST toggle b
   });
   assert.equal(post.status, 302);
   assert.equal(getG('888777@g.us').ai_auto, true);
+
+  updG('123456789@lid', { ai_auto: true });
+  const daftarGrup = await (await fetch(dasar + '/api/groups?token=token-uji')).json();
+  assert.ok(daftarGrup.some((g) => g.jid === '888777@g.us'));
+  assert.ok(!daftarGrup.some((g) => String(g.jid).endsWith('@lid')), 'entri chat pribadi bukan grup');
 });
 
 test('monitor: ambang stuck, jeda anti-restart-loop, dan restart hanya diminta sekali', async () => {
