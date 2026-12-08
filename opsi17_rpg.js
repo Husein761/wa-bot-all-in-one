@@ -13,11 +13,9 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { getG, updG, peekG, ambilMetadataGrup, botAdalahAdmin } = require('./opsi3_grup');
-const { idUnik, catatStatistik } = require('./util');
+const { idUnik, catatStatistik, nomorDariJid } = require('./util');
 const { escapeDrawtext } = require('./opsi10_video');
 const { cekFFmpeg } = require('./opsi2_stiker');
-
-function nomorDariJid(jid) { return String(jid || '').split('@')[0].split(':')[0]; }
 
 // --- Level & pangkat ---------------------------------------------------------
 function levelDariXP(xp) {

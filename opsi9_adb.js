@@ -1,35 +1,33 @@
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
+const { jalankanBinary } = require('./util');
 
 // Konsol ADB lokal (terminal saja — TIDAK diekspos ke chat WhatsApp).
 // Hanya untuk perangkat milik sendiri yang USB/WiFi debugging-nya
 // diaktifkan & diizinkan langsung di perangkat tersebut.
-// Binary bisa diganti lewat env ADB_PATH (default: "adb" di PATH).
+// Binary bisa diganti lewat env ADB_PATH (default: "adb" di PATH), dibaca
+// saat DIPAKAI — dulu const saat modul dimuat sehingga ADB_PATH yang diisi
+// .env setelah require (atau diubah di test) tidak pernah terbaca.
+function binaryAdb() { return process.env.ADB_PATH || 'adb'; }
+const ADB = binaryAdb();
 
-const ADB = process.env.ADB_PATH || 'adb';
-
-function jalankan(file, args, opts = {}) {
-  return new Promise((res, rej) => {
-    execFile(file, args, {
+async function jalankan(file, args, opts = {}) {
+  try {
+    return await jalankanBinary(file, args, {
       timeout: opts.timeout || 120000,
       maxBuffer: opts.maxBuffer || 10 * 1024 * 1024,
       encoding: opts.encoding || 'utf8'
-    }, (e, stdout, stderr) => {
-      if (e) {
-        e.stdout = stdout ? String(stdout) : '';
-        e.stderr = stderr ? String(stderr) : '';
-        rej(e);
-      } else {
-        res(stdout);
-      }
     });
-  });
+  } catch (e) {
+    e.stdout = e.stdout ? String(e.stdout) : '';
+    e.stderr = e.stderr ? String(e.stderr) : '';
+    throw e;
+  }
 }
 
 async function cekAdb() {
   try {
-    const out = await jalankan(ADB, ['version'], { timeout: 10000 });
+    const out = await jalankan(binaryAdb(), ['version'], { timeout: 10000 });
     const baris = String(out).split('\n').find((l) => /Android Debug Bridge/i.test(l)) || 'adb ditemukan';
     return { ada: true, versi: baris.trim() };
   } catch (e) {
@@ -61,7 +59,7 @@ function uraiDaftarPerangkat(output) {
 }
 
 async function daftarPerangkat() {
-  const out = await jalankan(ADB, ['devices', '-l']);
+  const out = await jalankan(binaryAdb(), ['devices', '-l']);
   return uraiDaftarPerangkat(out);
 }
 
@@ -75,7 +73,7 @@ function namaPaketValid(paket) {
 
 async function adbDiag(serial, args, opts) {
   if (!serialValid(serial)) throw new Error('Serial perangkat tidak valid: ' + serial);
-  return jalankan(ADB, ['-s', serial, ...args], opts);
+  return jalankan(binaryAdb(), ['-s', serial, ...args], opts);
 }
 
 async function ambilInfoPerangkat(serial) {
@@ -139,7 +137,8 @@ async function uninstallPaket(serial, paket) {
 }
 
 module.exports = {
-  ADB,
+  get ADB() { return binaryAdb(); },
+  binaryAdb,
   cekAdb,
   daftarPerangkat,
   uraiDaftarPerangkat,

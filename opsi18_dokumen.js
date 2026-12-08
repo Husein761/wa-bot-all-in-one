@@ -9,16 +9,12 @@
 //   .kompres        — balas video -> versi kecil (scale 640p, CRF 32).
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const { streamKeBuffer, idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, punyaAksesPremium } = require('./util');
+const { streamKeBuffer, idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, punyaAksesPremium, jalankanBinary, probeBinary } = require('./util');
 const { mediaDariPesan, teksPesan, bukaWrapper } = require('./opsi2_stiker');
 const { sumberMediaDariPesan } = require('./opsi10_video');
 
-const run = (file, args, timeout = 120000) => new Promise((res, rej) =>
-  execFile(file, args, { timeout, maxBuffer: 4 * 1024 * 1024 }, (e, _so, stderr) => {
-    if (e) { e.stderr = stderr || ''; rej(e); } else res();
-  }));
+const run = (file, args, timeout = 120000) => jalankanBinary(file, args, { timeout });
 
 function dirTemp() {
   const d = path.join(__dirname, 'temp');
@@ -70,7 +66,7 @@ async function gabungPdf(daftarBerkas, fileOut) {
 let gsOk = null;
 async function cekGhostscript() {
   if (gsOk) return true;
-  gsOk = await new Promise((res) => execFile('gs', ['--version'], { timeout: 10000, maxBuffer: 64 * 1024 }, (e) => res(!e)));
+  gsOk = Boolean(await probeBinary('gs', ['--version'], { timeout: 10000, maxBuffer: 64 * 1024 }));
   return gsOk;
 }
 async function kompresPdfGs(fileIn, fileOut) {

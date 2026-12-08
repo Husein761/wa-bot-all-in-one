@@ -1,5 +1,6 @@
 const { jidDariTarget, spinTeks, tunggu } = require('./util');
 const { ambilMetadataGrup, sameUser, normJid } = require('./opsi3_grup');
+const { teksPesan, bukaWrapper } = require('./opsi2_stiker');
 
 const spamAktif = new Set();
 // target JID -> { controller, initiator, grupJid } — untuk ".stopspam" & Ctrl+C terminal.
@@ -84,8 +85,8 @@ async function kirimSpam(sock, target, pesanList, opts = {}) {
 async function prosesSpam(sock, msg, log = console.log) {
   const jid = msg.key.remoteJid;
   if (!jid || !jid.endsWith('@g.us')) return false;
-  const mc = msg.message || {};
-  const txt = (mc.conversation || mc.extendedTextMessage?.text || '').trim();
+  const mc = bukaWrapper(msg.message || {});
+  const txt = teksPesan(mc);
   const sender = msg.key.participant || msg.key.participantPn || msg.participant;
   if (!sender) return false;
 

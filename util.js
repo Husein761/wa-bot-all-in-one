@@ -1,6 +1,9 @@
 // Utilitas bersama semua opsi: normalisasi nomor, spin teks, stream, id unik.
 const fs = require('fs');
 const path = require('path');
+const http = require('http');
+const https = require('https');
+const { execFile } = require('child_process');
 
 // 0812-3456-789 / +62 812... / 812345... -> 628123456789
 function normalisasiNomor(input) {
@@ -11,15 +14,47 @@ function normalisasiNomor(input) {
   return d;
 }
 
-// Target dengan '@' (grup/LID/dsb) diteruskan apa adanya.
+// Domain JID WhatsApp yang dikenal. Target ber-'@' di luar daftar ini
+// (mis. "62812@evil", "@g.us", "a@b@c") ditolak — sebelumnya string apa pun
+// yang mengandung '@' diteruskan apa adanya ke sendMessage.
+const DOMAIN_JID_WA = new Set(['s.whatsapp.net', 'c.us', 'lid', 'g.us', 'broadcast', 'newsletter']);
+
+// Target dengan '@' (grup/LID/dsb) diteruskan apa adanya bila format JID-nya
+// valid (bagian lokal digit/status + suffix device opsional, domain WA dikenal).
 // Nomor polos divalidasi 9-15 digit setelah normalisasi, selain itu null.
 function jidDariTarget(target) {
   const t = String(target || '').trim();
   if (!t) return null;
-  if (t.includes('@')) return t;
+  if (t.includes('@')) {
+    const m = /^([\w.-]+(?::\d+)?)@([a-z0-9.-]+)$/i.exec(t);
+    if (!m || !DOMAIN_JID_WA.has(m[2].toLowerCase())) return null;
+    return t;
+  }
   const d = normalisasiNomor(t);
   if (d.length < 9 || d.length > 15) return null;
   return d + '@s.whatsapp.net';
+}
+
+// Buang suffix device Baileys ("62812:4@s.whatsapp.net" -> "62812@s.whatsapp.net")
+// dan ambil digit bagian lokalnya. Satu-satunya tempat logika ini — dulu
+// normalisasiNomor() dipakai langsung pada JID sehingga digit device ikut
+// menempel ("62812" + "4" = nomor owner tidak dikenali lagi).
+function normJid(v) {
+  return typeof v === 'string' ? v.replace(/:\d+@/, '@') : v;
+}
+function nomorDariJid(jid) {
+  return String(jid || '').split('@')[0].split(':')[0];
+}
+
+// Tanggal YYYY-MM-DD yang benar-benar ada di kalender (menolak rollover
+// seperti 2026-02-31 yang oleh Date() biasa berubah jadi 3 Maret).
+// Satu-satunya validator tanggal — dulu ada salinan terpisah di opsi3,
+// dashboard, dan prompt terminal dengan perilaku berbeda-beda.
+function tanggalYmdValid(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || '').trim());
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
 }
 
 // {halo|hai|hei} -> pilih acak satu, mendukung beberapa blok & bersarang sederhana.
@@ -186,7 +221,7 @@ function jedaRateLimitMs(depsMs) {
 }
 function kunciPenggunaDariPesan(msg) {
   const jid = msg?.key?.remoteJid || '';
-  const sender = msg?.key?.participant || msg?.key?.participantPn || jid;
+  const sender = normJid(msg?.key?.participant || msg?.key?.participantPn || jid);
   return jid + '|' + sender;
 }
 // Coba ambil giliran: { boleh:true } bila lewat atau limiter mati; bila belum
@@ -234,7 +269,7 @@ function pengirimAdalahOwner(msg) {
   const owner = nomorOwner();
   if (!owner) return false;
   const jid = msg?.key?.participant || msg?.key?.participantPn || msg?.key?.remoteJid || '';
-  return normalisasiNomor(String(jid).split('@')[0]) === owner;
+  return normalisasiNomor(nomorDariJid(jid)) === owner;
 }
 
 // --- Role & hak akses bertingkat ---------------------------------------------
@@ -251,7 +286,7 @@ function daftarModerator() {
 }
 function nomorPengirim(msg) {
   const jid = msg?.key?.participant || msg?.key?.participantPn || msg?.key?.remoteJid || '';
-  return normalisasiNomor(String(jid).split('@')[0]);
+  return normalisasiNomor(nomorDariJid(jid));
 }
 function peranPengguna(msg) {
   if (pengirimAdalahOwner(msg)) return 'owner';
@@ -264,4 +299,86 @@ function punyaAksesPremium(msg) {
   return peran === 'owner' || peran === 'moderator';
 }
 
-module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner, daftarModerator, nomorPengirim, peranPengguna, punyaAksesPremium };
+// --- HTTP bersama (satu-satunya client HTTP mentah) -------------------------
+// Dulu tiap opsi menulis fetch sendiri: opsi4 membatasi redirect (5), opsi13
+// (TTS) & opsi14 & opsi20 TIDAK — redirect-loop (A->B->A) menggantung command
+// selamanya; kirimViaCloudAPI di terminal bahkan tanpa timeout dan
+// JSON.parse tanpa try/catch bisa menjatuhkan proses. Semua kini lewat sini:
+// batas redirect, batas byte, dan timeout selalu dipasang.
+// Mengembalikan { status, headers, body:Buffer } untuk status berapa pun
+// (403/404 BUKAN error di sini — pemanggil yang memutuskan); yang melempar
+// hanya kegagalan jaringan/timeout/ukuran/redirect berlebih.
+function ambilHttp(url, opsi = {}) {
+  const timeoutMs = opsi.timeoutMs || 10000;
+  const maksByte = opsi.maksByte || 2000000;
+  const maksRedirect = opsi.redirects !== undefined ? opsi.redirects : 5;
+  const jalan = (urlTujuan, metode, body, sisaRedirect) => new Promise((resolveOuter, rejectOuter) => {
+    // Settle-once: req.destroy(error) memicu 'error' DAN 'end' pada respons —
+    // tanpa guard ini 'end' bisa resolve(body kosong) lebih dulu daripada
+    // reject(error)-nya (bug yang membuat batas ukuran tidak pernah menolak).
+    let selesai = false;
+    const resolve = (v) => { if (!selesai) { selesai = true; resolveOuter(v); } };
+    const reject = (e) => { if (!selesai) { selesai = true; rejectOuter(e); } };
+    let u;
+    try { u = new URL(urlTujuan); } catch (e) { return reject(e); }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return reject(new Error('protokol tidak didukung: ' + u.protocol));
+    const lib = u.protocol === 'http:' ? http : https;
+    const headers = { ...(opsi.headers || {}) };
+    if (body !== undefined && body !== null && headers['Content-Length'] === undefined) {
+      headers['Content-Length'] = Buffer.isBuffer(body) ? body.length : Buffer.byteLength(String(body));
+    }
+    const req = lib.request(u, { method: metode, headers, timeout: timeoutMs }, (res) => {
+      const status = res.statusCode || 0;
+      const isRedirect = [301, 302, 303, 307, 308].includes(status) && res.headers.location;
+      if (isRedirect) {
+        res.resume(); // buang body redirect sambil mengikuti Location
+        if (sisaRedirect <= 0) return reject(new Error('Too many redirects'));
+        const tujuan = new URL(res.headers.location, u).href;
+        // 303 selalu jadi GET tanpa body; metode lain dipertahankan apa adanya.
+        const lanjutMetode = status === 303 ? 'GET' : metode;
+        const lanjutBody = status === 303 ? undefined : body;
+        return resolve(jalan(tujuan, lanjutMetode, lanjutBody, sisaRedirect - 1));
+      }
+      // JANGAN res.resume() sebelum listener 'data' terpasang — data bisa
+      // mengalir hilang lebih dulu (body kosong) pada respons kecil.
+      const chunks = [];
+      let total = 0;
+      res.on('data', (c) => {
+        total += c.length;
+        if (total > maksByte) { reject(new Error('Response too large')); req.destroy(); return; }
+        chunks.push(c);
+      });
+      res.on('end', () => resolve({ status, headers: res.headers, body: Buffer.concat(chunks) }));
+      res.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('Request timeout')));
+    req.on('error', reject);
+    if (body !== undefined && body !== null) req.write(body);
+    req.end();
+  });
+  return jalan(url, opsi.metode || 'GET', opsi.body, maksRedirect);
+}
+
+// --- Binary eksternal bersama ------------------------------------------------
+// Pengganti puluhan salinan promisified execFile di tiap opsi (timeout,
+// maxBuffer, error.stderr). Resolve ke stdout (string, atau Buffer bila
+// opsi.encoding='buffer'); error membawa .stdout/.stderr mentah.
+function jalankanBinary(file, args, opsi = {}) {
+  const o = typeof opsi === 'number' ? { timeout: opsi } : (opsi || {});
+  return new Promise((resolve, reject) => {
+    execFile(file, args, {
+      timeout: o.timeout || 60000,
+      maxBuffer: o.maxBuffer || 4 * 1024 * 1024,
+      encoding: o.encoding || 'utf8'
+    }, (e, stdout, stderr) => {
+      if (e) { e.stdout = stdout; e.stderr = stderr ? String(stderr) : ''; return reject(e); }
+      return resolve(stdout);
+    });
+  });
+}
+// Probe binary: stdout bila sukses, null bila gagal (pola cek ffmpeg/whisper/yt-dlp).
+async function probeBinary(file, args = ['--version'], opsi = {}) {
+  try { return await jalankanBinary(file, args, opsi); } catch (_) { return null; }
+}
+
+module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner, daftarModerator, nomorPengirim, peranPengguna, punyaAksesPremium, normJid, nomorDariJid, tanggalYmdValid, ambilHttp, jalankanBinary, probeBinary };

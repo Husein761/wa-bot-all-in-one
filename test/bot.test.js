@@ -10,11 +10,11 @@ process.env.WA_GROUPS_CONFIG = path.join(os.tmpdir(), 'wa-bot-test-groups-' + pr
 process.env.WA_RATE_LIMIT_MS = '0';
 try { fs.unlinkSync(process.env.WA_GROUPS_CONFIG); } catch (_) {}
 
-const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, pengirimAdalahOwner, jidOwner, peranPengguna, punyaAksesPremium } = require('../util');
+const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, pengirimAdalahOwner, jidOwner, peranPengguna, punyaAksesPremium, normJid, nomorDariJid, tanggalYmdValid, ambilHttp, kunciPenggunaDariPesan } = require('../util');
 const { uraiEnv, muatEnv } = require('../env');
 const { kirimPesanAman } = require('../opsi1_pesan');
 const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
-const { loadG, getG, updG, peekG, ambilMetadataGrup, invalidasiMetadataGrup, prosesGrup, prosesMenuPrivat, teksMenuWA, botAdalahAdmin, labelStatusAksiPeserta, kodeInviteDariTeks, grupSudahExpired, teksStatusExpired } = require('../opsi3_grup');
+const { loadG, getG, updG, peekG, ambilMetadataGrup, invalidasiMetadataGrup, prosesGrup, prosesMenuPrivat, teksMenuWA, botAdalahAdmin, labelStatusAksiPeserta, kodeInviteDariTeks, grupSudahExpired, teksStatusExpired, tanggalAkhirExpired } = require('../opsi3_grup');
 const { kirimSpam, prosesSpam, adaSpamAktif } = require('../opsi5_spam');
 const { mediaDariPesan, teksPesan, perintahStiker, webpDariFoto, webpDanAudioDariVideo, prosesStiker, cekDurasiAnimasi, durasiDariBuffer } = require('../opsi2_stiker');
 const { execFileSync, spawnSync } = require('node:child_process');
@@ -26,11 +26,11 @@ const { uraiPerintahAI, jawabAI, jawabAIGambar, panggilGemini, panggilOpenAI, pa
 const { prosesRPG, catatXPChat, ambilProgres, simpanProgres, levelDariXP, xpMinimumLevel, pangkatDariLevel, putarSlot, xpTerakhirDiberi } = require('../opsi17_rpg');
 const { prosesDokumen, uraiPerintahDokumen, pendingMerge } = require('../opsi18_dokumen');
 const { perluRestart, tandaiRestartDiminta, periksaKesehatan, _catatanSesi } = require('../opsi19_monitor');
-const { buatServerDashboard } = require('../dashboard');
-const { prosesOsint, jalankanScanOsint, formatHasilOsint, uraiPerintahOsint, validasiUsername, validasiEmail, _resetCacheDeteksi, scanBawaanOsint, scanEmailBawaan, PLATFORM_OSINT_BUILTIN } = require('../opsi20_osint');
+const { buatServerDashboard, validasiUpdateGrup, tokenSama } = require('../dashboard');
+const { prosesOsint, jalankanScanOsint, formatHasilOsint, uraiPerintahOsint, validasiUsername, validasiEmail, _resetCacheDeteksi, scanBawaanOsint, scanEmailBawaan, PLATFORM_OSINT_BUILTIN, cekUserScanner } = require('../opsi20_osint');
 const { prosesGames, prosesSebutanAFK, uraiDurasiRemind, ambilJadwalSalat, teksJadwalSalat, soalMath, acakKata, statusAFK, gameAktif, daftarRemind, ambilAFK, buatRemind } = require('../opsi14_games');
 const { uraiMeme, uraiEfekAudio, bangunFilterMeme, bungkusTeksMeme, uraiBrat, uraiQC, bangunFilterBrat, bangunFilterQC } = require('../opsi15_media_efek');
-const { prosesBroadcast, kirimBroadcast, kirimLogKeOwner, logPerubahanKeanggotaanBot, jadwalBroadcast, validasiJam, jadwalJatuh, digitPesertaBaris } = require('../opsi16_broadcast');
+const { prosesBroadcast, kirimBroadcast, kirimLogKeOwner, logPerubahanKeanggotaanBot, jadwalBroadcast, validasiJam, jadwalJatuh, digitPesertaBaris, tambahJadwal, hapusJadwal, periksaJadwal, broadcastSedangBerjalan } = require('../opsi16_broadcast');
 const { prosesBatchPesan } = require('../handler');
 const { Readable } = require('node:stream');
 
@@ -1810,6 +1810,127 @@ test('dashboard: api status butuh token, halaman memuat QR & grup, POST toggle b
   assert.ok(!daftarGrup.some((g) => String(g.jid).endsWith('@lid')), 'entri chat pribadi bukan grup');
 });
 
+test('dashboard: grup tempat bot BUKAN admin tidak tampil & toggle-nya ditolak', async (t) => {
+  updG('111000@g.us', { ai_auto: false });
+  updG('222000@g.us', { ai_auto: false });
+  const sockBot = {
+    user: { id: '628999@s.whatsapp.net' },
+    groupFetchAllParticipating: async () => ({
+      '111000@g.us': { id: '111000@g.us', participants: [{ id: '628999@s.whatsapp.net', admin: 'admin' }] },
+      '222000@g.us': { id: '222000@g.us', participants: [{ id: '628999@s.whatsapp.net' }] }
+    })
+  };
+  const dash = await buatServerDashboard({
+    port: 0, host: '127.0.0.1', token: 'token-uji',
+    getState: () => ({ akun: 'akun_uji', status: 'ONLINE ✅' }),
+    getSock: () => sockBot,
+    log: () => {}
+  });
+  t.after(() => dash.server.close());
+  const dasar = 'http://127.0.0.1:' + dash.port;
+  const daftarGrup = await (await fetch(dasar + '/api/groups?token=token-uji')).json();
+  assert.ok(daftarGrup.some((g) => g.jid === '111000@g.us'), 'grup bot-admin tampil');
+  assert.ok(!daftarGrup.some((g) => g.jid === '222000@g.us'), 'grup bukan-admin tidak tampil');
+  const halaman = await (await fetch(dasar + '/?token=token-uji')).text();
+  assert.match(halaman, /hanya tempat bot ADMIN/);
+  assert.ok(!halaman.includes('222000@g.us'), 'halaman tidak memuat grup bukan-admin');
+
+  const postNonAdmin = await fetch(dasar + '/grup?token=token-uji', {
+    method: 'POST', redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'jid=222000@g.us&field=ai_auto&value=1'
+  });
+  assert.equal(postNonAdmin.status, 403);
+  assert.equal(getG('222000@g.us').ai_auto, false);
+
+  const postAdmin = await fetch(dasar + '/grup?token=token-uji', {
+    method: 'POST', redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'jid=111000@g.us&field=ai_auto&value=1'
+  });
+  assert.equal(postAdmin.status, 302);
+  assert.equal(getG('111000@g.us').ai_auto, true);
+});
+
+test('dashboard kelola: atur grup lengkap via API, kirim pesan, jadwal, backup; bind terbuka tanpa token ditolak', async (t) => {
+  assert.equal(validasiUpdateGrup({ anti_link: true }).update.anti_link, true);
+  assert.ok(validasiUpdateGrup({ max_warns: 0 }).error);
+  assert.ok(validasiUpdateGrup({ expired_date: '2030-02-30' }).error);
+  assert.equal(validasiUpdateGrup({ expired_date: '2030-01-01' }).update.expired_date, '2030-01-01');
+
+  updG('333444@g.us', { anti_link: false, max_warns: 3, welcome_msg: '' });
+  const kiriman = [];
+  const dash = await buatServerDashboard({
+    port: 0, host: '127.0.0.1', token: 'token-uji',
+    getState: () => ({ akun: 'akun_uji', status: 'ONLINE ✅' }),
+    log: () => {},
+    kirimPesan: async (x) => { kiriman.push(x); return x.jumlah; },
+    buatBackup: async () => ({ filePath: '/tmp/backup-uji.zip', jumlahBerkas: 3, ukuranByte: 99 })
+  });
+  t.after(() => dash.server.close());
+  const dasar = 'http://127.0.0.1:' + dash.port;
+  const postJson = async (path, body) => fetch(dasar + path + '?token=token-uji', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+
+  const atur = await postJson('/api/grup', {
+    jid: '333444@g.us',
+    update: { anti_link: true, kick_link: true, max_warns: 7, welcome_msg: 'Selamat datang!', expired_date: '2031-05-05', badwords: 'kasar1, kasar2' }
+  });
+  assert.equal(atur.status, 200);
+  const grupJson = await atur.json();
+  assert.equal(grupJson.grup.anti_link, true);
+  assert.equal(grupJson.grup.kick_link, true);
+  assert.equal(getG('333444@g.us').max_warns, 7);
+  assert.equal(getG('333444@g.us').welcome_msg, 'Selamat datang!');
+  assert.equal(getG('333444@g.us').expired_date, '2031-05-05');
+  assert.equal(getG('333444@g.us').badwords, 'kasar1, kasar2');
+
+  const tidakValid = await postJson('/api/grup', { jid: '333444@g.us', update: { max_warns: 999 } });
+  assert.equal(tidakValid.status, 400);
+  assert.equal(getG('333444@g.us').max_warns, 7, 'update tidak valid tidak tersimpan');
+
+  const simpanForm = await fetch(dasar + '/grup/simpan?token=token-uji', {
+    method: 'POST', redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'jid=333444@g.us&anti_spam=1&max_warns=4&expired_date=&welcome_msg=Halo&leave_msg=&badwords='
+  });
+  assert.equal(simpanForm.status, 302);
+  assert.equal(getG('333444@g.us').anti_spam, true);
+  assert.equal(getG('333444@g.us').anti_link, false, 'checkbox yang tidak dicentang tersimpan OFF');
+  assert.equal(getG('333444@g.us').max_warns, 4);
+
+  const kirim = await postJson('/api/kirim-pesan', { target: '628123456789', pesan: 'halo dari dashboard', jumlah: 2 });
+  assert.equal(kirim.status, 202);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(kiriman.length, 1);
+  assert.equal(kiriman[0].pesan, 'halo dari dashboard');
+  const kirimBuruk = await postJson('/api/kirim-pesan', { target: '123', pesan: 'x' });
+  assert.equal(kirimBuruk.status, 400);
+
+  const jadwal = await postJson('/api/jadwal', { jam: '06:30', pesan: 'pagi semua' });
+  assert.equal(jadwal.status, 201);
+  const jadwalJson = await jadwal.json();
+  assert.equal(jadwalJson.jadwal.jam, '06:30');
+  const hapusJadwalRes = await postJson('/api/jadwal/hapus', { id: jadwalJson.jadwal.id });
+  assert.equal(hapusJadwalRes.status, 200);
+
+  const bak = await postJson('/api/backup', {});
+  assert.equal(bak.status, 200);
+  assert.equal((await bak.json()).filePath, '/tmp/backup-uji.zip');
+
+  const halaman = await (await fetch(dasar + '/?token=token-uji')).text();
+  assert.match(halaman, /Kirim Pesan/);
+  assert.match(halaman, /Broadcast ke Semua Grup/);
+  assert.match(halaman, /Atur lengkap grup ini/);
+  assert.match(halaman, /name="anti_link"/);
+
+  await assert.rejects(
+    buatServerDashboard({ port: 0, host: '0.0.0.0', token: '' }),
+    /WA_DASHBOARD_TOKEN wajib/
+  );
+});
+
 test('monitor: ambang stuck, jeda anti-restart-loop, dan restart hanya diminta sekali', async () => {
   _catatanSesi.clear();
   const akun = 'akun-monitor-uji';
@@ -1850,10 +1971,11 @@ test('osint: validasi target & parsing perintah (username/email/kategori)', () =
   assert.equal(validasiUsername('suntik;rm -rf'), null);
   assert.equal(validasiEmail('Nama@Contoh.COM'), 'nama@contoh.com');
   assert.equal(validasiEmail('bukan-email'), null);
-  assert.deepEqual(uraiPerintahOsint('.osint johndoe'), { jenis: 'username', target: 'johndoe' });
-  assert.deepEqual(uraiPerintahOsint('.osint email a@b.co'), { jenis: 'email', target: 'a@b.co' });
-  assert.deepEqual(uraiPerintahOsint('.osintemail a@b.co'), { jenis: 'email', target: 'a@b.co' });
-  assert.deepEqual(uraiPerintahOsint('!cekuser johndoe'), { jenis: 'username', target: 'johndoe' });
+  assert.deepEqual(uraiPerintahOsint('.osint johndoe'), { jenis: 'username', target: 'johndoe', sisa: '' });
+  assert.deepEqual(uraiPerintahOsint('.osint email a@b.co'), { jenis: 'email', target: 'a@b.co', sisa: '' });
+  assert.deepEqual(uraiPerintahOsint('.osintemail a@b.co'), { jenis: 'email', target: 'a@b.co', sisa: '' });
+  assert.deepEqual(uraiPerintahOsint('!cekuser johndoe'), { jenis: 'username', target: 'johndoe', sisa: '' });
+  assert.deepEqual(uraiPerintahOsint('.osint johndoe social,dev'), { jenis: 'username', target: 'johndoe', sisa: 'social,dev' });
   assert.equal(uraiPerintahOsint('.osintx johndoe'), null);
   assert.equal(uraiPerintahOsint('halo biasa'), null);
 });
@@ -1993,4 +2115,215 @@ test('osint bawaan: klasifikasi Found/Not Found/Error per platform & daftar plat
   // bawaan meneruskan deps apa adanya, jadi platforms palsu harus dipakai:
   assert.equal(scan.modeBawaan, true);
   assert.equal(scan.hasil.length, 4);
+});
+
+// --- Regresi v1.10.6: bug yang diperbaiki sampai ke akar ---------------------
+
+test('util: suffix device tidak merusak identitas owner/moderator; JID divalidasi ketat; tanggalYmdValid', () => {
+  assert.equal(normJid('62812:4@s.whatsapp.net'), '62812@s.whatsapp.net');
+  assert.equal(nomorDariJid('62812:4@s.whatsapp.net'), '62812');
+  assert.equal(jidDariTarget('62812@evil.com'), null, 'domain di luar WA ditolak');
+  assert.equal(jidDariTarget('@g.us'), null);
+  assert.equal(jidDariTarget('a@b@c'), null);
+  assert.equal(jidDariTarget('status@broadcast'), 'status@broadcast');
+  assert.equal(jidDariTarget('120363@g.us'), '120363@g.us');
+  assert.equal(tanggalYmdValid('2026-02-31'), false, 'rollover Date ditolak');
+  assert.equal(tanggalYmdValid('2026-02-29'), false, '2026 bukan tahun kabisat');
+  assert.equal(tanggalYmdValid('2028-02-29'), true);
+  assert.equal(tanggalYmdValid('2026-13-01'), false);
+
+  const simpanOwner = process.env.OWNER_NUMBER;
+  const simpanMod = process.env.MODERATOR_NUMBERS;
+  try {
+    process.env.OWNER_NUMBER = '628100000001';
+    process.env.MODERATOR_NUMBERS = '628120000002';
+    const msgDev = (n) => ({ key: { remoteJid: '120@g.us', participant: n + ':4@s.whatsapp.net' } });
+    assert.equal(pengirimAdalahOwner(msgDev('628100000001')), true, 'owner dengan suffix :4 tetap dikenali (dulu digit device menempel ke nomor)');
+    assert.equal(peranPengguna(msgDev('628120000002')), 'moderator');
+    const tanpaDev = { key: { remoteJid: '120@g.us', participant: '628222@s.whatsapp.net' } };
+    const denganDev = { key: { remoteJid: '120@g.us', participant: '628222:9@s.whatsapp.net' } };
+    assert.equal(kunciPenggunaDariPesan(tanpaDev), kunciPenggunaDariPesan(denganDev), 'kunci cooldown sama dengan/tanpa suffix device');
+  } finally {
+    if (simpanOwner === undefined) delete process.env.OWNER_NUMBER; else process.env.OWNER_NUMBER = simpanOwner;
+    if (simpanMod === undefined) delete process.env.MODERATOR_NUMBERS; else process.env.MODERATOR_NUMBERS = simpanMod;
+  }
+});
+
+test('util ambilHttp: redirect diikuti sekali, redirect-loop & body raksasa ditolak', async (t) => {
+  const http = require('node:http');
+  const server = http.createServer((req, res) => {
+    if (req.url === '/loop-a') { res.writeHead(302, { Location: '/loop-b' }); return res.end(); }
+    if (req.url === '/loop-b') { res.writeHead(302, { Location: '/loop-a' }); return res.end(); }
+    if (req.url === '/sekali') { res.writeHead(302, { Location: '/tujuan' }); return res.end(); }
+    if (req.url === '/besar') { res.writeHead(200); return res.end('x'.repeat(5000)); }
+    res.writeHead(200); res.end('halo');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const dasar = 'http://127.0.0.1:' + server.address().port;
+  const ok = await ambilHttp(dasar + '/sekali');
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.toString('utf8'), 'halo');
+  await assert.rejects(ambilHttp(dasar + '/loop-a'), /Too many redirects/);
+  await assert.rejects(ambilHttp(dasar + '/besar', { maksByte: 100 }), /too large/i);
+});
+
+test('config grup: default skor/progres tidak dibagi antar-grup; expired tanggal tak nyata tidak me-rollover', () => {
+  const ga = getG('990001@g.us');
+  const gb = getG('990002@g.us');
+  assert.notEqual(ga.skor_game, gb.skor_game, 'skor_game harus objek sendiri per grup');
+  assert.notEqual(ga.progres_pengguna, gb.progres_pengguna);
+  ga.skor_game['628111@s.whatsapp.net'] = 99;
+  assert.deepEqual(getG('990002@g.us').skor_game, {}, 'mutasi grup A tidak bocor ke grup B');
+  assert.equal(tanggalAkhirExpired({ expired_date: '2026-02-31' }), null);
+  assert.equal(grupSudahExpired({ expired_date: '2026-02-31' }, new Date('2030-01-01')), false);
+});
+
+test('grup: pesan ephemeral berisi link tetap kena moderasi anti-link', async () => {
+  updG(JID_GRUP_UJI, { is_allowed: true, anti_link: true, kick_link: false, warnings: {}, max_warns: 3 });
+  const sock = sockGrupWA();
+  invalidasiMetadataGrup(JID_GRUP_UJI);
+  const msg = {
+    key: { remoteJid: JID_GRUP_UJI, participant: '628222@s.whatsapp.net', id: 'EPH-ANTI-LINK' },
+    message: { ephemeralMessage: { message: { conversation: 'cek https://example.com/ephemeral' } } }
+  };
+  assert.equal(await prosesGrup(sock, msg, () => {}), true);
+  assert.ok(sock.sent.some((s) => /WARN \(1\/3\)/.test(s.payload.text || '')), 'link di dalam wrapper ephemeral terdeteksi (dulu lolos karena dibaca mentah)');
+});
+
+test('AI: .ai fallback ke OpenAI bila Gemini terkonfigurasi tapi gagal; error terakhir dilempar bila semua gagal', async () => {
+  const hasil = await jawabAI('x', 'ai', {
+    konfigurasi: { gemini: true, openai: true },
+    panggilGemini: async () => { throw new Error('gemini down'); },
+    panggilOpenAI: async () => 'jawaban openai'
+  });
+  assert.deepEqual(hasil, { teks: 'jawaban openai', penyediaDipakai: 'OpenAI' });
+  await assert.rejects(jawabAI('x', 'ai', {
+    konfigurasi: { gemini: true, openai: true },
+    panggilGemini: async () => { throw new Error('gemini down'); },
+    panggilOpenAI: async () => { throw new Error('openai down'); }
+  }), /openai down/);
+});
+
+test('broadcast: kunci satu proses (kedua ditolak sibuk) + jadwal yang gagal kirim tidak ditandai terkirim', async () => {
+  let lepas;
+  const pintu = new Promise((r) => { lepas = r; });
+  const sock = {
+    sendMessage: async () => { await pintu; return {}; },
+    groupFetchAllParticipating: async () => ({ '1@g.us': {}, '2@g.us': {} })
+  };
+  const berjalan = kirimBroadcast(sock, 'uji', () => {}, { tanpaDelay: true });
+  const kedua = await kirimBroadcast(sock, 'uji2', () => {}, { tanpaDelay: true });
+  assert.equal(kedua.sibuk, true, 'broadcast kedua selagi berjalan ditolak sibuk');
+  assert.equal(broadcastSedangBerjalan(), true);
+  lepas();
+  const pertama = await berjalan;
+  assert.equal(pertama.sukses, 2);
+  assert.equal(broadcastSedangBerjalan(), false);
+
+  const j = tambahJadwal('23:59', 'uji jadwal');
+  try {
+    const sockGagal = {
+      sendMessage: async () => {},
+      groupFetchAllParticipating: async () => { throw new Error('jaringan putus'); }
+    };
+    await assert.rejects(periksaJadwal(sockGagal, () => {}, new Date(2026, 0, 5, 23, 59, 0), {}), /jaringan putus/);
+    assert.equal(jadwalBroadcast.get(j.id).terakhirKirim, '', 'jadwal gagal kirim boleh dicoba lagi (dulu langsung ditandai terkirim hari itu)');
+  } finally {
+    hapusJadwal(j.id);
+  }
+});
+
+test('osint: deteksi negatif tidak di-cache permanen; Wikipedia missing = Not Found', async () => {
+  _resetCacheDeteksi();
+  const tidakAda = await cekUserScanner({ binary: '/bin/wa-bot-tidak-ada-xyz', python: '/bin/wa-bot-python-tidak-ada-xyz' });
+  assert.equal(tidakAda.ada, false);
+  const ada = await cekUserScanner({ binary: process.execPath });
+  assert.equal(ada.ada, true, 'scanner yang baru terinstall terdeteksi tanpa restart (dulu negatifnya terkunci)');
+  _resetCacheDeteksi();
+
+  const wp = PLATFORM_OSINT_BUILTIN.find((p) => p.nama === 'Wikipedia');
+  const hasil = await scanBawaanOsint('usernamehantu', {
+    platforms: [wp],
+    fetchTeks: async () => ({ status: 200, body: JSON.stringify({ query: { users: [{ name: 'usernamehantu', missing: '' }] } }) })
+  });
+  assert.equal(hasil[0].status, 'Not Found', 'users berisi entri missing bukan berarti akun ada');
+});
+
+test('dashboard: token </script> tidak breakout, POST lintas-origin 403, kirim dobel 409, badwords custom aman, body raksasa 413', async (t) => {
+  const tokenUji = 'tok</script><script>alert(1)</script>';
+  let lepasKirim;
+  const pintuKirim = new Promise((r) => { lepasKirim = r; });
+  const dash = await buatServerDashboard({
+    port: 0, host: '127.0.0.1', token: tokenUji,
+    getState: () => ({ akun: '<img src=x onerror=alert(1)>', status: 'ONLINE' }),
+    log: () => {},
+    kirimPesan: async () => { await pintuKirim; return 1; }
+  });
+  t.after(() => dash.server.close());
+  const dasar = 'http://127.0.0.1:' + dash.port;
+  const q = '?token=' + encodeURIComponent(tokenUji);
+  assert.equal(tokenSama('abc', 'abc'), true);
+  assert.equal(tokenSama('abc', 'abcd'), false);
+
+  const halaman = await (await fetch(dasar + '/' + q)).text();
+  assert.ok(!halaman.includes('</script><script>alert(1)'), 'token tidak bisa keluar dari elemen script');
+  assert.ok(!halaman.includes('<img src=x onerror'), 'nama akun selalu di-escape');
+  assert.ok(!halaman.includes('el.innerHTML'), 'statusLine memakai textContent');
+
+  const csrf = await fetch(dasar + '/api/jadwal' + q, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' },
+    body: JSON.stringify({ jam: '07:00', pesan: 'x' })
+  });
+  assert.equal(csrf.status, 403, 'POST lintas-origin ditolak walau token benar (token di query bisa bocor via situs lain)');
+
+  const kirim1 = await fetch(dasar + '/api/kirim-pesan' + q, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ target: '628123456789', pesan: 'halo', jumlah: 1 })
+  });
+  assert.equal(kirim1.status, 202);
+  const kirim2 = await fetch(dasar + '/api/kirim-pesan' + q, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ target: '628123456789', pesan: 'halo lagi', jumlah: 1 })
+  });
+  assert.equal(kirim2.status, 409, 'klik dua kali tidak menggandakan pengiriman');
+  lepasKirim();
+  await new Promise((r) => setTimeout(r, 20));
+
+  updG('444555@g.us', { badwords: 'kataA, kataB', anti_toxic: false });
+  const atur = await fetch(dasar + '/api/grup' + q, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jid: '444555@g.us', update: { anti_toxic: true } })
+  });
+  assert.equal(atur.status, 200);
+  assert.equal(getG('444555@g.us').badwords, 'kataA, kataB', 'menyalakan anti-toxic tidak menimpa badwords custom tersimpan');
+
+  const besar = await fetch(dasar + '/api/jadwal' + q, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jam: '07:00', pesan: 'x'.repeat(200000) })
+  });
+  assert.equal(besar.status, 413);
+});
+
+test('backup: dua backup pada detik yang sama tidak saling menimpa', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-bot-backup-'));
+  try {
+    const dirSesi = path.join(root, 'sesi');
+    fs.mkdirSync(dirSesi, { recursive: true });
+    fs.writeFileSync(path.join(dirSesi, 'creds.json'), '{}');
+    const opsi = {
+      dirSesi,
+      fileConfig: path.join(root, 'tidak-ada.json'),
+      fileEnv: null,
+      dirKeluar: path.join(root, 'backup'),
+      tanggal: new Date(2026, 0, 5, 12, 30, 45)
+    };
+    const a = await buatBackup(opsi);
+    const b = await buatBackup(opsi);
+    assert.notEqual(a.filePath, b.filePath, 'nama berkas kedua diberi sufiks');
+    assert.ok(fs.existsSync(a.filePath) && fs.existsSync(b.filePath), 'kedua berkas utuh');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

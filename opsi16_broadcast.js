@@ -9,6 +9,7 @@
 //                              berakhir (loggedOut), dll. Tanpa OWNER_NUMBER
 //                              di .env fungsi ini diam saja (false).
 const { tunggu, pengirimAdalahOwner, jidOwner, catatStatistik } = require('./util');
+const { teksPesan } = require('./opsi2_stiker');
 
 // Normalisasi peserta update Baileys (string JID atau objek) -> digit nomor.
 function digitPesertaBaris(p) {
@@ -53,9 +54,25 @@ async function daftarSemuaGrup(sock, deps = {}) {
   return Object.keys(semua || {}).filter((id) => id.endsWith('@g.us'));
 }
 
+let broadcastBerjalan = false;
+function broadcastSedangBerjalan() { return broadcastBerjalan; }
+
 // Kirim satu pesan ke semua grup dengan jeda acak aman (3–8 dtk; 0 bila
 // deps.tanpaDelay — untuk test). Mengembalikan ringkasan sukses/gagal.
+// Satu broadcast per proses: panggilan kedua selagi berjalan dibalas
+// { sibuk:true } — dulu .bcgc/dashboard/jadwal yang bersamaan bisa mengirim
+// pesan yang sama ke semua grup dua kali bertumpuk (risiko banned WA).
 async function kirimBroadcast(sock, pesan, log = console.log, deps = {}) {
+  if (broadcastBerjalan) return { total: 0, sukses: 0, gagal: [], sibuk: true };
+  broadcastBerjalan = true;
+  try {
+    return await kirimBroadcastIsi(sock, pesan, log, deps);
+  } finally {
+    broadcastBerjalan = false;
+  }
+}
+
+async function kirimBroadcastIsi(sock, pesan, log = console.log, deps = {}) {
   const daftar = await daftarSemuaGrup(sock, deps);
   let sukses = 0;
   const gagal = [];
@@ -99,19 +116,47 @@ async function periksaJadwal(sock, log, sekarang = new Date(), deps = {}) {
   const terkirim = [];
   for (const jadwal of jadwalBroadcast.values()) {
     if (!jadwalJatuh(jadwal, sekarang)) continue;
+    // Tandai SEBELUM kirim (antre tick timer berikutnya tidak menembak dua
+    // kali), tapi kembalikan bila kirim gagal total / sibuk — dulu tanda
+    // "sudah terkirim hari ini" dipasang sebelum pengiriman sehingga satu
+    // kegagalan jaringan menghapus jadwal itu untuk seharian penuh.
+    const sebelumnya = jadwal.terakhirKirim;
     jadwal.terakhirKirim = sekarang.getFullYear() + '-' + String(sekarang.getMonth() + 1).padStart(2, '0') + '-' + String(sekarang.getDate()).padStart(2, '0');
-    const hasil = await kirimBroadcast(sock, jadwal.pesan, log, deps);
-    terkirim.push({ id: jadwal.id, ...hasil });
-    if (log) log('[OPSI 16] Jadwal broadcast #' + jadwal.id + ' (' + jadwal.jam + ') selesai: ' + hasil.sukses + '/' + hasil.total + ' grup.');
+    try {
+      const hasil = await kirimBroadcast(sock, jadwal.pesan, log, deps);
+      if (hasil.sibuk) { jadwal.terakhirKirim = sebelumnya; continue; }
+      terkirim.push({ id: jadwal.id, ...hasil });
+      if (log) log('[OPSI 16] Jadwal broadcast #' + jadwal.id + ' (' + jadwal.jam + ') selesai: ' + hasil.sukses + '/' + hasil.total + ' grup.');
+    } catch (e) {
+      jadwal.terakhirKirim = sebelumnya;
+      throw e;
+    }
   }
   return terkirim;
 }
+function tambahJadwal(jam, pesan) {
+  const j = validasiJam(jam);
+  if (!j) return null;
+  const id = ++nomorJadwal;
+  const jadwal = { id, jam: j, pesan: String(pesan || '').trim().slice(0, 2000), terakhirKirim: '' };
+  jadwalBroadcast.set(id, jadwal);
+  return jadwal;
+}
+function hapusJadwal(id) {
+  return jadwalBroadcast.delete(parseInt(id, 10));
+}
 let sockJadwalAktif = null;
+let logJadwalAktif = console.log;
+let depsJadwalAktif = {};
 function pastikanTimerJadwal(sock, log, deps = {}) {
-  sockJadwalAktif = sock; // soket terbaru menang (mis. setelah ganti akun)
+  // Soket/log/deps terbaru selalu menang (mis. setelah ganti akun) — dulu
+  // hanya pemanggil PERTAMA yang dikenang interval selamanya.
+  sockJadwalAktif = sock;
+  if (log) logJadwalAktif = log;
+  depsJadwalAktif = deps;
   if (timerJadwal) return;
   timerJadwal = setInterval(() => {
-    if (sockJadwalAktif) periksaJadwal(sockJadwalAktif, log, new Date(), deps).catch((e) => log('[OPSI 16] Gagal jadwal broadcast: ' + e.message));
+    if (sockJadwalAktif) periksaJadwal(sockJadwalAktif, logJadwalAktif, new Date(), depsJadwalAktif).catch((e) => logJadwalAktif('[OPSI 16] Gagal jadwal broadcast: ' + e.message));
   }, 30000);
   if (timerJadwal.unref) timerJadwal.unref();
 }
@@ -120,7 +165,7 @@ function pastikanTimerJadwal(sock, log, deps = {}) {
 async function prosesBroadcast(sock, msg, log = console.log, deps = {}) {
   const jid = msg.key.remoteJid;
   const mc = msg.message || {};
-  const teks = (mc.conversation || mc.extendedTextMessage?.text || '').trim();
+  const teks = teksPesan(mc);
   const m = /^[!.](bcgc|jadwalbc|jadwalbclist|jadwalbchapus)(?=\s|$)/i.exec(teks);
   if (!m) return false;
   const cmd = m[1].toLowerCase();
@@ -138,6 +183,7 @@ async function prosesBroadcast(sock, msg, log = console.log, deps = {}) {
     await balas('📢 Broadcast dimulai ke semua grup… (jeda aman 3–8 dtk per grup, bisa lama bila grup banyak)');
     try {
       const hasil = await kirimBroadcast(sock, sisa, log, deps);
+      if (hasil.sibuk) { await balas('⏳ Broadcast lain masih berjalan — abaikan pesan ini, kirim .bcgc lagi setelah selesai.'); return true; }
       await balas('✅ Broadcast selesai: *' + hasil.sukses + '/' + hasil.total + '* grup berhasil' + (hasil.gagal.length ? ', gagal di ' + hasil.gagal.length + ' grup:\n' + hasil.gagal.slice(0, 10).join('\n') : '') + '.');
     } catch (e) {
       await balas('❌ Broadcast gagal: ' + e.message);
@@ -148,9 +194,8 @@ async function prosesBroadcast(sock, msg, log = console.log, deps = {}) {
     const mm = /^(\d{1,2}:\d{2})\s+(.+)$/s.exec(sisa);
     const jam = mm ? validasiJam(mm[1]) : null;
     if (!mm || !jam) { await balas('Format: *.jadwalbc HH:MM <pesan>* — broadcast *harian* tiap jam itu.\nContoh: .jadwalbc 07:00 Selamat pagi semua!'); return true; }
-    const id = ++nomorJadwal;
-    jadwalBroadcast.set(id, { id, jam, pesan: mm[2].trim().slice(0, 2000), terakhirKirim: '' });
-    await balas('🗓️ Jadwal broadcast #' + id + ' diatur *tiap hari jam ' + jam + '*:\n"' + mm[2].trim().slice(0, 300) + '"\n_(In-memory — hilang bila bot restart. Lihat: .jadwalbclist, batal: .jadwalbchapus ' + id + ')_');
+    const jadwal = tambahJadwal(jam, mm[2]);
+    await balas('🗓️ Jadwal broadcast #' + jadwal.id + ' diatur *tiap hari jam ' + jam + '*:\n"' + mm[2].trim().slice(0, 300) + '"\n_(In-memory — hilang bila bot restart. Lihat: .jadwalbclist, batal: .jadwalbchapus ' + jadwal.id + ')_');
     return true;
   }
   if (cmd === 'jadwalbclist') {
@@ -169,5 +214,6 @@ async function prosesBroadcast(sock, msg, log = console.log, deps = {}) {
 
 module.exports = {
   prosesBroadcast, kirimBroadcast, kirimLogKeOwner, logPerubahanKeanggotaanBot,
-  daftarSemuaGrup, jadwalBroadcast, validasiJam, jadwalJatuh, periksaJadwal, digitPesertaBaris
+  daftarSemuaGrup, jadwalBroadcast, validasiJam, jadwalJatuh, periksaJadwal, digitPesertaBaris,
+  tambahJadwal, hapusJadwal, pastikanTimerJadwal, broadcastSedangBerjalan
 };

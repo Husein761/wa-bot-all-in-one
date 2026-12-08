@@ -1,29 +1,18 @@
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
-const https = require('https');
-const http = require('http');
 const QRCode = require('qrcode');
+const { ambilHttp } = require('./util');
 
-function fetchText(url, redirects = 0) {
-  return new Promise((resolve, reject) => {
-    if (redirects > 5) return reject(new Error('Too many redirects'));
-    let u;
-    try { u = new URL(url); } catch (e) { return reject(e); }
-    const lib = u.protocol === 'http:' ? http : https;
-    const req = lib.get(u, { headers: { 'User-Agent': 'WA-Jarvis-Bot/1.0' }, timeout: 10000 }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        res.resume();
-        return resolve(fetchText(new URL(res.headers.location, u).href, redirects + 1));
-      }
-      let data = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => { data += chunk; if (data.length > 2000000) req.destroy(new Error('Response too large')); });
-      res.on('end', () => resolve(data));
-    });
-    req.on('timeout', () => req.destroy(new Error('Request timeout')));
-    req.on('error', reject);
+// Lewat ambilHttp bersama (batas redirect/byte/timeout di satu tempat).
+// Parameter redirects lama dipertahankan demi kompatibilitas pemanggil lama.
+async function fetchText(url, _redirects = 0) {
+  const res = await ambilHttp(url, {
+    timeoutMs: 10000,
+    maksByte: 2000000,
+    headers: { 'User-Agent': 'WA-Jarvis-Bot/1.0' }
   });
+  return res.body.toString('utf8');
 }
 
 function formatDurasi(detik) {

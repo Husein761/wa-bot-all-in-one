@@ -8,7 +8,6 @@ const qrcode = require('qrcode-terminal');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const https = require('https');
 
 const { kirimPesanAman } = require('./opsi1_pesan');
 const { cekFFmpeg } = require('./opsi2_stiker');
@@ -27,7 +26,7 @@ const { buatServerDashboard } = require('./dashboard');
 const { jalankanMonitor } = require('./opsi19_monitor');
 const { execFile } = require('child_process');
 const { cekUserScanner, jalankanScanOsint, formatHasilOsint, validasiUsername, validasiEmail, TEKS_TANPA_SCANNER } = require('./opsi20_osint');
-const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, ambilStatistik } = require('./util');
+const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, ambilStatistik, ambilHttp, tanggalYmdValid } = require('./util');
 
 // Redam log rutin libsignal ("Closing session" per sesi Signal) yang mengotori terminal.
 pasangFilterLogLibsignal();
@@ -123,39 +122,32 @@ function hapusTempLama() {
   } catch (_) {}
 }
 
-function kirimViaCloudAPI(phoneId, token, target, teks) {
-  return new Promise((resolve, reject) => {
-    const nomorTujuan = target.replace(/[^0-9]/g, '');
-    const payload = JSON.stringify({
-      messaging_product: 'whatsapp',
-      to: nomorTujuan,
-      type: 'text',
-      text: { body: teks }
-    });
-
-    const versiApi = /^[a-zA-Z0-9.]+$/.test(process.env.WA_CLOUD_API_VERSION || '') ? process.env.WA_CLOUD_API_VERSION : 'v21.0';
-    const req = https.request({
-      hostname: 'graph.facebook.com',
-      path: '/' + versiApi + '/' + phoneId + '/messages',
-      method: 'POST',
-      headers: {
-        'Authorization': 'Bearer ' + token,
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(payload)
-      }
-    }, (res) => {
-      let data = '';
-      res.on('data', (c) => (data += c));
-      res.on('end', () => {
-        if (res.statusCode >= 200 && res.statusCode < 300) resolve(JSON.parse(data));
-        else reject(new Error('HTTP ' + res.statusCode + ': ' + data));
-      });
-    });
-
-    req.on('error', reject);
-    req.write(payload);
-    req.end();
+// Lewat ambilHttp bersama: kini ada timeout (dulu koneksi macet menggantung
+// pengiriman selamanya), batas ukuran respons, dan JSON.parse yang aman —
+// dulu respons 2xx non-JSON melempar di dalam event 'end' dan menjatuhkan
+// seluruh proses bot.
+async function kirimViaCloudAPI(phoneId, token, target, teks) {
+  const nomorTujuan = String(target).replace(/[^0-9]/g, '');
+  const payload = JSON.stringify({
+    messaging_product: 'whatsapp',
+    to: nomorTujuan,
+    type: 'text',
+    text: { body: teks }
   });
+  const versiApi = /^[a-zA-Z0-9.]+$/.test(process.env.WA_CLOUD_API_VERSION || '') ? process.env.WA_CLOUD_API_VERSION : 'v21.0';
+  const url = 'https://graph.facebook.com/' + versiApi + '/' + encodeURIComponent(String(phoneId)) + '/messages';
+  const res = await ambilHttp(url, {
+    metode: 'POST',
+    body: payload,
+    timeoutMs: 20000,
+    headers: {
+      'Authorization': 'Bearer ' + token,
+      'Content-Type': 'application/json'
+    }
+  });
+  const data = res.body.toString('utf8');
+  if (res.status < 200 || res.status >= 300) throw new Error('HTTP ' + res.status + ': ' + data.slice(0, 300));
+  try { return JSON.parse(data); } catch (_) { return { status: res.status, data: data.slice(0, 300) }; }
 }
 
 function cetakHeader() {
@@ -338,7 +330,9 @@ async function menuOpsi3() {
   const wel = await tanya('Welcome (Enter utk tetap) [' + g.welcome_msg + ']: ');
   const leave = await tanya('Leave (Enter utk tetap) [' + (g.leave_msg || '') + ']: ');
   const expiredInput = (await tanya('Masa Aktif/Expired (YYYY-MM-DD, "off" = permanen, Enter = tetap) [' + (g.expired_date || 'permanen') + ']: ')).trim();
-  const expiredBaru = expiredInput === '' ? (g.expired_date || '') : (/^(off|permanen)$/i.test(expiredInput) ? '' : (/^\d{4}-\d{2}-\d{2}$/.test(expiredInput) ? expiredInput : (g.expired_date || '')));
+  // tanggalYmdValid menolak tanggal tak nyata (2026-02-31) — regex lama
+  // menerimanya lalu "tersimpan" diam-diam jadi tanggal yang salah.
+  const expiredBaru = expiredInput === '' ? (g.expired_date || '') : (/^(off|permanen)$/i.test(expiredInput) ? '' : (tanggalYmdValid(expiredInput) ? expiredInput : (g.expired_date || '')));
 
   const badwordsBaru = bad !== '' ? bad : g.badwords;
   updG(g.group_jid, {
@@ -800,6 +794,29 @@ async function menuOpsi11Backup() {
   }
 }
 
+function opsiDashboard() {
+  return {
+    getState: () => ({ akun: akunAktif, status: statusBot, qr: qrTerbaru }),
+    getSock: () => sock,
+    log: console.log,
+    buatBackup: () => buatBackup({ dirSesi: SESSIONS_DIR }),
+    kirimPesan: async ({ target, pesan, jumlah, log }) => {
+      if (apiConfig) {
+        let sukses = 0;
+        for (let i = 1; i <= jumlah; i++) {
+          await kirimViaCloudAPI(apiConfig.phoneId, apiConfig.token, target.trim(), spinTeks(pesan.trim()));
+          sukses++;
+          log('[DASHBOARD] Terkirim ke ' + target.trim() + ' (' + i + '/' + jumlah + ')');
+          if (i < jumlah) await new Promise((r) => setTimeout(r, 3000));
+        }
+        return sukses;
+      }
+      if (!sock) throw new Error('Bot belum terhubung ke WhatsApp');
+      return kirimPesanAman(sock, target, pesan, jumlah, log);
+    }
+  };
+}
+
 async function menuOpsi12Dashboard() {
   console.log('\n--- [OPSI 12: WEB DASHBOARD] ---');
   if (serverDashboard) {
@@ -809,14 +826,11 @@ async function menuOpsi12Dashboard() {
     return;
   }
   try {
-    const hasil = await buatServerDashboard({
-      getState: () => ({ akun: akunAktif, status: statusBot, qr: qrTerbaru }),
-      log: console.log
-    });
+    const hasil = await buatServerDashboard(opsiDashboard());
     serverDashboard = hasil.server;
     console.log('🌐 Dashboard: ' + hasil.url + ' (bind ' + hasil.host + ':' + hasil.port + ')');
-    console.log('   Statistik live, QR login terakhir, daftar grup + toggle is_allowed/ai_auto.');
-    if (!process.env.WA_DASHBOARD_TOKEN && hasil.host === '0.0.0.0') console.log('   ⚠️ Bind terbuka tanpa WA_DASHBOARD_TOKEN — isi token di .env!');
+    console.log('   Kelola dari browser: statistik, QR login, kirim pesan, semua pengaturan grup, broadcast + jadwal, backup.');
+    // Bind terbuka tanpa token kini ditolak buatServerDashboard saat menyala.
   } catch (e) {
     console.log('❌ Gagal menyalakan dashboard: ' + e.message + ' (port sudah dipakai?)');
   }
@@ -940,11 +954,13 @@ await start().catch((e) => console.log('[MONITOR] Restart sesi gagal:', e.messag
 });
 console.log('[MONITOR] Health monitor sesi aktif (cek tiap 60 dtk).');
 }
-// Web dashboard otomatis bila WA_DASHBOARD=1 di .env/shell (atau menu [12]).
-if (process.env.WA_DASHBOARD === '1' && !serverDashboard) {
-buatServerDashboard({ getState: () => ({ akun: akunAktif, status: statusBot, qr: qrTerbaru }), log: console.log })
-.then((h) => { serverDashboard = h.server; console.log('[DASHBOARD] ' + h.url); })
-.catch((e) => console.log('[DASHBOARD] Gagal menyala otomatis:', e.message));
+// Web dashboard browser NYALA OTOMATIS tiap bot start di 127.0.0.1:3000
+// (WA_DASHBOARD_PORT/HOST/TOKEN di .env) — matikan dengan WA_DASHBOARD=0,
+// atau nyala/matikan manual kapan pun dari menu [12].
+if (process.env.WA_DASHBOARD !== '0' && !serverDashboard) {
+buatServerDashboard(opsiDashboard())
+.then((h) => { serverDashboard = h.server; console.log('[DASHBOARD] 🌐 Kelola bot di browser: ' + h.url + (process.env.WA_DASHBOARD_TOKEN ? ' (pakai ?token=...)' : '')); })
+.catch((e) => console.log('[DASHBOARD] Gagal menyala otomatis (port sudah dipakai?):', e.message));
 }
 const gen = ++generasiSoket;
 if (!akunAktif) akunAktif = await pilihAtauBuatAkun();

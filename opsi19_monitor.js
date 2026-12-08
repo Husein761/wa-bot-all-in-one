@@ -55,6 +55,9 @@ function tandaiRestartDiminta(akun, sekarang = Date.now()) {
 // Periksa sekali; bila perlu restart dan callback disediakan, panggil.
 async function periksaKesehatan(opsi) {
   const akun = opsi.akun;
+  // Tanpa akun aktif tidak ada yang dipantau — dulu catatOnline(undefined)
+  // membuat entri catatan sampah berkunci undefined di Map.
+  if (!akun) return { restartDiminta: false, jumlahRestart: 0 };
   const statusBot = opsi.statusBot;
   if (String(statusBot || '').includes('ONLINE')) catatOnline(akun, opsi.sekarang);
   if (perluRestart(opsi)) {

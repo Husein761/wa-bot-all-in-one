@@ -2,19 +2,18 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const { streamKeBuffer, idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, punyaAksesPremium } = require('./util');
+const { streamKeBuffer, idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, punyaAksesPremium, jalankanBinary } = require('./util');
 
-const run = (file, args) => new Promise((res, rej) =>
-  execFile(file, args, { timeout: 60000, maxBuffer: 4 * 1024 * 1024 }, (e, _stdout, stderr) => {
-    if (e) { e.stderr = stderr || ''; rej(e); } else res();
-  }));
+// Wrapper execFile bersama (util.jalankanBinary) dengan timeout bawaan opsi ini.
+const run = (file, args) => jalankanBinary(file, args, 60000);
 
 let ffmpegOk = null;
 async function cekFFmpeg() {
   if (ffmpegOk) return true;
   // Stiker butuh encoder libwebp; ffmpeg tanpa libwebp akan selalu gagal
   // saat konversi, jadi cek sekalian agar pesan errornya tepat.
-  ffmpegOk = await new Promise((res) => execFile('ffmpeg', ['-hide_banner', '-encoders'], { timeout: 10000, maxBuffer: 1024 * 1024 }, (e, stdout) => res(!e && /libwebp/.test(stdout || ''))));
+  const out = await jalankanBinary('ffmpeg', ['-hide_banner', '-encoders'], { timeout: 10000, maxBuffer: 1024 * 1024 }).catch(() => '');
+  ffmpegOk = /libwebp/.test(out || '');
   return ffmpegOk;
 }
 

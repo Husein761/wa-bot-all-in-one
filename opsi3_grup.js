@@ -1,9 +1,15 @@
 const fs = require('fs');
 const path = require('path');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const { streamKeBuffer, escapeRegExp, normalisasiNomor } = require('./util');
+const { streamKeBuffer, escapeRegExp, normalisasiNomor, tanggalYmdValid, normJid: normJidUtil } = require('./util');
+const { bukaWrapper, teksPesan } = require('./opsi2_stiker');
 
-const CFG = process.env.WA_GROUPS_CONFIG || path.join(__dirname, 'groups_config.json');
+// Path dibaca dari env saat DIPAKAI (bukan sekali saat modul dimuat) — pola yang
+// sama dengan binary*() di opsi lain: muatEnv/tes yang mengeset
+// WA_GROUPS_CONFIG setelah require tetap dihormati.
+function cfgPath() {
+  return process.env.WA_GROUPS_CONFIG || path.join(__dirname, 'groups_config.json');
+}
 
 // Config disimpan di memori (cache) dan ditulis atomik (tmp + rename).
 // Sebelumnya file dibaca/ditulis ulang di SETIAP pesan masuk — lambat, boros
@@ -12,20 +18,20 @@ const CFG = process.env.WA_GROUPS_CONFIG || path.join(__dirname, 'groups_config.
 let _cfg = null;
 let _cfgMtime = -1;
 function _mtimeCfg() {
-  try { return fs.statSync(CFG).mtimeMs; } catch (_) { return -1; }
+  try { return fs.statSync(cfgPath()).mtimeMs; } catch (_) { return -1; }
 }
 function _muatCfgDariDisk() {
   try {
-    if (!fs.existsSync(CFG)) { _cfg = {}; saveG(_cfg); return _cfg; }
-    const raw = fs.readFileSync(CFG, 'utf8').trim();
+    if (!fs.existsSync(cfgPath())) { _cfg = {}; saveG(_cfg); return _cfg; }
+    const raw = fs.readFileSync(cfgPath(), 'utf8').trim();
     _cfg = raw ? JSON.parse(raw) : {};
     if (!_cfg || typeof _cfg !== 'object' || Array.isArray(_cfg)) throw new Error('format config bukan objek');
   } catch (e) {
     // Jangan langsung menimpa file korup: cadangkan dulu agar bisa dipulihkan manual.
     try {
-      if (fs.existsSync(CFG)) {
-        const bak = CFG + '.korup-' + new Date().toISOString().replace(/[:.]/g, '-') + '.bak';
-        fs.copyFileSync(CFG, bak);
+      if (fs.existsSync(cfgPath())) {
+        const bak = cfgPath() + '.korup-' + new Date().toISOString().replace(/[:.]/g, '-') + '.bak';
+        fs.copyFileSync(cfgPath(), bak);
         console.log('[OPSI 3] groups_config.json korup (' + e.message + '), dicadangkan ke ' + path.basename(bak) + ', memakai config kosong.');
       }
     } catch (_) {}
@@ -40,9 +46,12 @@ const loadG = () => {
 };
 function saveG(d) {
   _cfg = d;
-  const tmp = CFG + '.tmp';
+  const target = cfgPath();
+  // Nama tmp per-proses: bot utama + `npm run web` (dashboard standalone)
+  // menulis file yang sama — tmp bersamaan bisa saling menimpa di tengah tulis.
+  const tmp = target + '.tmp-' + process.pid;
   fs.writeFileSync(tmp, JSON.stringify(d, null, 2));
-  fs.renameSync(tmp, CFG);
+  fs.renameSync(tmp, target);
   _cfgMtime = _mtimeCfg();
   return d;
 }
@@ -67,7 +76,7 @@ function invalidasiMetadataGrup(jid) {
   if (jid) metaCache.delete(jid);
 }
 
-const normJid = (v) => (typeof v === 'string' ? v.replace(/:\d+@/, '@') : v);
+const normJid = normJidUtil;
 function sameUser(p, sender) {
   if (!p || !sender) return false;
   const s = normJid(sender);
@@ -273,16 +282,25 @@ function namaGrupBermakna(name, jid) {
   const n = String(name || '').trim();
   return n && n !== jid ? n : null;
 }
+// Salin nilai default per grup. Dulu spread {...DEFAULTS_GRUP} membuat semua
+// grup BERBAGI objek yang sama untuk skor_game/progres_pengguna — mutasi
+// langsung di satu grup diam-diam mengubah grup lain di memori (baru ketahuan
+// copy-on-write menolong jalur skor/XP yang ada; jalur mutasi baru akan bocor).
+function salinDefault(v) {
+  return v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v;
+}
 function getG(jid, name = null) {
   const c = loadG();
   const nama = namaGrupBermakna(name, jid);
   let berubah = false;
   if (!c[jid]) {
-    c[jid] = { group_jid: jid, group_name: nama || '', ...DEFAULTS_GRUP, warnings: {} };
+    const entri = { group_jid: jid, group_name: nama || '', warnings: {} };
+    for (const [k, v] of Object.entries(DEFAULTS_GRUP)) entri[k] = salinDefault(v);
+    c[jid] = entri;
     berubah = true;
   } else {
     for (const [k, v] of Object.entries(DEFAULTS_GRUP)) {
-      if (c[jid][k] === undefined) { c[jid][k] = v; berubah = true; }
+      if (c[jid][k] === undefined) { c[jid][k] = salinDefault(v); berubah = true; }
     }
     if (!c[jid].warnings) { c[jid].warnings = {}; berubah = true; }
     if (nama && c[jid].group_name !== nama) { c[jid].group_name = nama; berubah = true; }
@@ -314,9 +332,11 @@ function updG(jid, u = {}) {
 const _grupExpiredDitangani = new Set();
 function tanggalAkhirExpired(st) {
   const raw = String(st?.expired_date || '').trim();
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
-  if (!m) return null;
-  const akhir = new Date(+m[1], +m[2] - 1, +m[3], 23, 59, 59, 999);
+  // tanggalYmdValid menolak tanggal tak nyata (2026-02-31) — Date() biasa
+  // me-rollover-nya ke Maret sehingga grup keluar lebih lambat dari jadwal.
+  if (!tanggalYmdValid(raw)) return null;
+  const [y, mo, d] = raw.split('-').map(Number);
+  const akhir = new Date(y, mo - 1, d, 23, 59, 59, 999);
   return Number.isFinite(akhir.getTime()) ? akhir : null;
 }
 function grupSudahExpired(st, sekarang = new Date()) {
@@ -376,8 +396,10 @@ async function prosesPesanDihapus(sock, updates) {
   for (const item of updates) {
     const jid = item.key?.remoteJid;
     if (!jid || !jid.endsWith('@g.us')) continue;
-    const st = getG(jid);
-    if (!st.is_allowed || !st.anti_delete) continue;
+    // peekG: event hapus di grup yang belum pernah terconfig tidak boleh
+    // membuat entri config baru hanya karena seseorang menghapus pesan.
+    const st = peekG(jid);
+    if (!st || !st.is_allowed || !st.anti_delete) continue;
 
     // Deteksi event revoke/hapus pesan oleh pengirim
     if (item.update?.message === null || item.update?.messageStubType === 1) {
@@ -520,8 +542,9 @@ function teksMenuWA() {
 async function prosesMenuPrivat(sock, msg) {
   const jid = msg.key?.remoteJid;
   if (!jid || jid.endsWith('@g.us') || msg.key.fromMe) return false;
-  const mc = msg.message || {};
-  const txt = (mc.conversation || mc.extendedTextMessage?.text || '').trim();
+  // teksPesan membuka wrapper ephemeral/ViewOnce/edit — .menu di pesan
+  // berbungkus dulu tidak terdeteksi sama sekali di sini.
+  const txt = teksPesan(msg.message || {});
   if (!/^[.!\/](menu|help|bantuan)$/i.test(txt)) return false;
   await sock.sendMessage(jid, { text: teksMenuWA() }, { quoted: msg });
   return true;
@@ -543,8 +566,11 @@ async function prosesGrup(sock, msg, log = console.log) {
   // Status admin akun bot sendiri — manajemen & moderasi Opsi 3 hanya aktif
   // bila bot sudah admin di grup ini (null = tidak bisa dipastikan, abaikan).
   const botAdmin = botAdalahAdmin(meta, sock);
-  const mc = msg.message || {};
-  const txt = (mc.conversation || mc.extendedTextMessage?.text || mc.imageMessage?.caption || mc.videoMessage?.caption || mc.audioMessage?.caption || mc.documentMessage?.caption || '').trim();
+  // Buka wrapper (ephemeral/ViewOnce/dokumen-caption/edit) SEKALI di pintu
+  // masuk: perintah panel/moderasi di pesan berbungkus dulu lolos tanpa
+  // terdeteksi karena txt/mc dibaca mentah dari msg.message.
+  const mc = bukaWrapper(msg.message || {});
+  const txt = teksPesan(mc);
 
   // Masa sewa habis: bot keluar & pesan ditahan — kecuali pesan itu sendiri
   // perintah .setexpired dari admin grup yang memperpanjang/mematikan masa
@@ -620,10 +646,6 @@ async function prosesGrup(sock, msg, log = console.log) {
   if (/^[.!\/](penel|panel)(\s|$)/i.test(txt)) {
     if (!isAdm) {
       await sock.sendMessage(jid, { text: '⛔ Panel admin hanya untuk admin grup.' }, { quoted: msg }).catch(() => {});
-      return true;
-    }
-    if (botAdmin === false) {
-      await sock.sendMessage(jid, { text: PESAN_BOT_BUKAN_ADMIN }, { quoted: msg }).catch(() => {});
       return true;
     }
     const tokenPanel = txt.slice(1).split(/\s+/).slice(1).filter(Boolean);
@@ -729,13 +751,6 @@ async function prosesGrup(sock, msg, log = console.log) {
     // Helper kirim teks balasan + quote, format kegagalan seragam (.catch di dalam).
     const balasGrup = (teks, mentions) => sock.sendMessage(jid, mentions?.length ? { text: teks, mentions } : { text: teks }, { quoted: msg }).catch(() => {});
 
-    // Bot bukan admin di grup ini: perintah manajemen ditolak dengan penjelasan,
-    // perintah non-manajemen (!s/!ping/.spam, dll) dibiarkan lanjut ke handler lain.
-    if (botAdmin === false && PERINTAH_MANAJEMEN_GRUP.has(cmd)) {
-      await balasGrup(PESAN_BOT_BUKAN_ADMIN);
-      return true;
-    }
-
     // 1. Toggle Keamanan Otomatis (Anti-Link, Anti-Channel, Anti-Toxic, Anti-Spam, Anti-Delete, Welcome)
     const toggleMap = {
       antilink: 'anti_link',
@@ -813,9 +828,7 @@ async function prosesGrup(sock, msg, log = console.log) {
         await sock.sendMessage(jid, { text: '✅ Masa aktif grup dibuat *permanen* (tanpa batas expired).' });
         return true;
       }
-      const mm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(arg);
-      const tgl = mm ? new Date(+mm[1], +mm[2] - 1, +mm[3]) : null;
-      if (!mm || !tgl || tgl.getFullYear() !== +mm[1] || tgl.getMonth() !== +mm[2] - 1 || tgl.getDate() !== +mm[3]) {
+      if (!tanggalYmdValid(arg)) {
         await sock.sendMessage(jid, { text: 'Format: *.setexpired 2026-12-31* (YYYY-MM-DD) atau *.setexpired off* untuk permanen.' });
         return true;
       }
@@ -1359,4 +1372,4 @@ if (action === 'add' && st.welcome_msg) await sock.sendMessage(id, { text: st.we
 if (action === 'remove' && st.leave_msg) await sock.sendMessage(id, { text: st.leave_msg.replace(/{user}/g, tag).replace(/{group}/g, gn), mentions: [jidUser] }).catch(() => {});
 }
 }
-module.exports = { loadG, getG, updG, saveG, peekG, namaGrupBermakna, sameUser, normJid, prosesGrup, prosesMenuPrivat, teksMenuWA, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, botAdalahAdmin, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks, grupSudahExpired, tanggalAkhirExpired, teksStatusExpired, tanganiGrupExpired, prosesGrupKedaluwarsa };
+module.exports = { loadG, getG, updG, saveG, peekG, namaGrupBermakna, sameUser, normJid, prosesGrup, prosesMenuPrivat, teksMenuWA, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, botAdalahAdmin, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks, grupSudahExpired, tanggalAkhirExpired, teksStatusExpired, tanganiGrupExpired, prosesGrupKedaluwarsa, DEFAULT_BADWORDS };

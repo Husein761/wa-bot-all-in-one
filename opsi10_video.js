@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const { streamKeBuffer, idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, punyaAksesPremium } = require('./util');
+const { streamKeBuffer, idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, punyaAksesPremium, jalankanBinary, probeBinary } = require('./util');
 const { bukaWrapper, teksPesan, angkaFileLength } = require('./opsi2_stiker');
 
 const WARNA = {
@@ -301,8 +301,8 @@ function bangunFilter(opsi) {
 let ffmpegVideoOk = null;
 async function cekFFmpegVideo() {
   if (ffmpegVideoOk) return true;
-  ffmpegVideoOk = await new Promise((res) => execFile('ffmpeg', ['-hide_banner', '-encoders'], { timeout: 10000, maxBuffer: 1024 * 1024 }, (e, stdout) =>
-    res(!e && /libx264/.test(stdout || '') && /\baac\b/.test(stdout || ''))));
+  const out = await jalankanBinary('ffmpeg', ['-hide_banner', '-encoders'], { timeout: 10000, maxBuffer: 1024 * 1024 }).catch(() => '');
+  ffmpegVideoOk = /libx264/.test(out || '') && /\baac\b/.test(out || '');
   return ffmpegVideoOk;
 }
 
@@ -319,7 +319,7 @@ let whisperOk = null;
 function binaryWhisper() { return process.env.WHISPER_PATH || 'whisper'; }
 async function cekWhisper() {
   if (whisperOk) return true;
-  whisperOk = await new Promise((res) => execFile(binaryWhisper(), ['--help'], { timeout: 15000, maxBuffer: 256 * 1024 }, (e) => res(!e)));
+  whisperOk = Boolean(await probeBinary(binaryWhisper(), ['--help'], { timeout: 15000, maxBuffer: 256 * 1024 }));
   return whisperOk;
 }
 

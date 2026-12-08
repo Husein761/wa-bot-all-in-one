@@ -134,7 +134,12 @@ async function buatBackup(opsi = {}) {
   if (!entries.length) throw new Error('tidak ada sesi/config yang bisa dibackup (folder sesi kosong & groups_config.json tidak ada)');
 
   fs.mkdirSync(dirKeluar, { recursive: true });
-  const filePath = path.join(dirKeluar, 'wa-bot-backup-' + stempelWaktu(tanggal) + '.zip');
+  // Stempel hanya beresolusi detik: dua backup dalam detik yang sama (klik
+  // dua kali di dashboard/menu) dulu saling menimpa. Beri sufiks bila ada.
+  let filePath = path.join(dirKeluar, 'wa-bot-backup-' + stempelWaktu(tanggal) + '.zip');
+  for (let n = 2; fs.existsSync(filePath); n++) {
+    filePath = path.join(dirKeluar, 'wa-bot-backup-' + stempelWaktu(tanggal) + '_' + n + '.zip');
+  }
   const isiZip = buatBufferZip(entries, tanggal);
   fs.writeFileSync(filePath, isiZip);
   return { filePath, ukuranByte: isiZip.length, jumlahBerkas: entries.length };

@@ -7,14 +7,14 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { teksPesan } = require('./opsi2_stiker');
-const { idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, punyaAksesPremium } = require('./util');
+const { idUnik, cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, punyaAksesPremium, probeBinary } = require('./util');
 
 function binaryYtDlp() { return process.env.YTDLP_PATH || 'yt-dlp'; }
 
 let ytDlpOk = null;
 async function cekYtDlp() {
   if (ytDlpOk) return true;
-  ytDlpOk = await new Promise((res) => execFile(binaryYtDlp(), ['--version'], { timeout: 15000, maxBuffer: 256 * 1024 }, (e) => res(!e)));
+  ytDlpOk = Boolean(await probeBinary(binaryYtDlp(), ['--version'], { timeout: 15000, maxBuffer: 256 * 1024 }));
   return ytDlpOk;
 }
 

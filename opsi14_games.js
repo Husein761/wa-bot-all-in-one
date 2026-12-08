@@ -12,21 +12,17 @@
 //             (method=20 KEMENAG), tanpa API key.
 // State game/AFK/remind bersifat in-memory (bot jalan terus = tetap ada);
 // hanya SKOR game yang persisten ke disk.
-const https = require('https');
-const http = require('http');
 const { getG, updG } = require('./opsi3_grup');
-const { normalisasiNomor, catatStatistik } = require('./util');
+const { normalisasiNomor, catatStatistik, ambilHttp, normJid, nomorDariJid } = require('./util');
+const { teksPesan, bukaWrapper } = require('./opsi2_stiker');
 
 // ---------- Util teks ----------
 function normalJawaban(v) {
   return String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
-function jidDinormal(nilai) {
-  return String(nilai || '').replace(/:\d+@/, '@');
-}
-function nomorDariJid(jid) {
-  return String(jid || '').split('@')[0].split(':')[0];
-}
+// jidDinormal/nomorDariJid kini helper bersama di util (dulu salinan lokal
+// dengan perilaku sama di tiap opsi).
+const jidDinormal = normJid;
 
 // ---------- Skor (persisten di groups_config.json: skor_game) ----------
 function tambahSkor(jidGrup, sender, poin) {
@@ -151,7 +147,7 @@ async function prosesSebutanAFK(sock, msg, log = console.log) {
   const jid = msg.key.remoteJid;
   const mc = msg.message || {};
   if (!jid || !jid.endsWith('@g.us')) return false;
-  const mentioned = mc.extendedTextMessage?.contextInfo?.mentionedJid || [];
+  const mentioned = bukaWrapper(mc).extendedTextMessage?.contextInfo?.mentionedJid || [];
   if (!mentioned.length || !statusAFK.size) return false;
   let terkirim = false;
   for (const target of mentioned) {
@@ -209,24 +205,16 @@ function buatRemind(sock, jid, sender, teks, ms) {
 }
 
 // ---------- Jadwal salat (Aladhan, method=20 KEMENAG) ----------
-function fetchJsonGet(url) {
-  return new Promise((resolve, reject) => {
-    let u;
-    try { u = new URL(url); } catch (e) { return reject(e); }
-    const lib = u.protocol === 'http:' ? http : https;
-    const req = lib.get(u, { headers: { 'User-Agent': 'WA-Jarvis-Bot/1.0' }, timeout: 12000 }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) { res.resume(); return resolve(fetchJsonGet(new URL(res.headers.location, u).href)); }
-      let data = '';
-      res.setEncoding('utf8');
-      res.on('data', (c) => { data += c; if (data.length > 1000000) req.destroy(new Error('Response too large')); });
-      res.on('end', () => {
-        if (res.statusCode < 200 || res.statusCode >= 300) return reject(new Error('HTTP ' + res.statusCode));
-        try { resolve(JSON.parse(data)); } catch (e) { reject(e); }
-      });
-    });
-    req.on('timeout', () => req.destroy(new Error('Request timeout')));
-    req.on('error', reject);
+// Lewat ambilHttp bersama (redirect kini dibatasi — versi lama mengikuti
+// redirect tanpa batas).
+async function fetchJsonGet(url) {
+  const res = await ambilHttp(url, {
+    timeoutMs: 12000,
+    maksByte: 1000000,
+    headers: { 'User-Agent': 'WA-Jarvis-Bot/1.0' }
   });
+  if (res.status < 200 || res.status >= 300) throw new Error('HTTP ' + res.status);
+  return JSON.parse(res.body.toString('utf8'));
 }
 
 async function ambilJadwalSalat(kota, deps = {}) {
@@ -270,7 +258,7 @@ const TEKS_BANTUAN_GAME = '🎮 *Mini-Games & Utilitas Grup*\n• *.tebakkata* �
 async function prosesGames(sock, msg, log = console.log, deps = {}) {
   const jid = msg.key.remoteJid;
   const mc = msg.message || {};
-  const teks = (mc.conversation || mc.extendedTextMessage?.text || '').trim();
+  const teks = teksPesan(mc);
   const sender = jidDinormal(msg.key.participant || msg.key.participantPn || (jid.endsWith('@g.us') ? '' : jid));
   const balas = (t, mentions) => sock.sendMessage(jid, mentions ? { text: t, mentions } : { text: t }, { quoted: msg }).catch(() => {});
   const cmd = uraiPerintahGame(teks);

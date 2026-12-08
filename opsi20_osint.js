@@ -12,7 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const { cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, punyaAksesPremium, idUnik } = require('./util');
+const { cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, punyaAksesPremium, idUnik, ambilHttp } = require('./util');
 const { teksPesan } = require('./opsi2_stiker');
 
 function binaryUserScanner() { return process.env.USER_SCANNER_PATH || 'user-scanner'; }
@@ -31,8 +31,10 @@ async function cekUserScanner(deps = {}) {
     cacheDeteksi = { ada: true, cara: 'python-module', perintah: [python, '-m', 'user_scanner'], versi: null };
     return cacheDeteksi;
   }
-  cacheDeteksi = { ada: false, cara: null, perintah: null, versi: null };
-  return cacheDeteksi;
+  // Hasil negatif TIDAK di-cache (pola sama dengan cekFFmpeg/cekYtDlp di opsi
+  // lain): dulu {ada:false} dikunci selamanya, jadi `pip install user-scanner`
+  // selagi bot jalan tidak pernah terdeteksi dari chat WA sampai bot restart.
+  return { ada: false, cara: null, perintah: null, versi: null };
 }
 
 function timeoutScanMs() {
@@ -52,15 +54,23 @@ function validasiEmail(v) {
 }
 
 // .osint <username> | .osint email <alamat> | .osintemail <alamat> | .cekuser <username>
+// `sisa` = teks setelah target pertama (dipakai mem-parsing kategori secara
+// posisional — dulu prosesOsint mencari target dengan indexOf dari awal teks
+// sehingga username yang sama dengan kata perintah salah potong).
 function uraiPerintahOsint(teks) {
   const t = String(teks || '').trim();
+  const pecahTarget = (s) => {
+    const token = String(s || '').trim().split(/\s+/).filter(Boolean);
+    return { target: token[0] || '', sisa: token.slice(1).join(' ') };
+  };
   let m = /^[!.](osintemail|emailosint)(?=\s|$)/i.exec(t);
-  if (m) return { jenis: 'email', target: t.slice(m[0].length).trim().split(/\s+/)[0] || '' };
+  if (m) { const p = pecahTarget(t.slice(m[0].length)); return { jenis: 'email', target: p.target, sisa: p.sisa }; }
   m = /^[!.](osint|cekuser|cekusername)(?=\s|$)/i.exec(t);
   if (!m) return null;
   let sisa = t.slice(m[0].length).trim();
-  if (/^email\s+/i.test(sisa)) return { jenis: 'email', target: sisa.replace(/^email\s+/i, '').split(/\s+/)[0] || '' };
-  return { jenis: 'username', target: sisa.split(/\s+/)[0] || '' };
+  if (/^email\s+/i.test(sisa)) { const p = pecahTarget(sisa.replace(/^email\s+/i, '')); return { jenis: 'email', target: p.target, sisa: p.sisa }; }
+  const p = pecahTarget(sisa);
+  return { jenis: 'username', target: p.target, sisa: p.sisa };
 }
 
 function statusPositif(status) {
@@ -137,7 +147,9 @@ const PLATFORM_OSINT_BUILTIN = [
   { nama: 'Linktree', kategori: 'Social', url: 'https://linktr.ee/{u}' },
   { nama: 'About.me', kategori: 'Social', url: 'https://about.me/{u}' },
   { nama: 'Keybase', kategori: 'Dev', url: 'https://keybase.io/{u}' },
-  { nama: 'Wikipedia', kategori: 'Info', url: 'https://en.wikipedia.org/w/api.php?action=query&list=users&uusers={u}&format=json', tipe: 'json', ada: (j) => Boolean(j && j.query && Array.isArray(j.query.users) && j.query.users.length > 0) },
+  // API list=users mengembalikan entri {name, missing:""} untuk username yang
+  // tidak ada — users.length > 0 saja berarti SEMUA username "Found".
+  { nama: 'Wikipedia', kategori: 'Info', url: 'https://en.wikipedia.org/w/api.php?action=query&list=users&uusers={u}&format=json', tipe: 'json', ada: (j) => Boolean(j?.query?.users?.some((u) => u && !('missing' in u))) },
   { nama: 'Patreon', kategori: 'Creator', url: 'https://www.patreon.com/{u}' },
   { nama: 'Ko-fi', kategori: 'Creator', url: 'https://ko-fi.com/{u}' },
   { nama: 'Gumroad', kategori: 'Creator', url: 'https://gumroad.com/{u}' },
@@ -149,28 +161,17 @@ const PLATFORM_OSINT_BUILTIN = [
   { nama: 'LeetCode', kategori: 'Dev', url: 'https://leetcode.com/u/{u}/' }
 ];
 
-function fetchTeksUrl(url, opsi = {}) {
-  return new Promise((resolve, reject) => {
-    let u;
-    try { u = new URL(url); } catch (e) { return reject(e); }
-    const lib = u.protocol === 'http:' ? http : https;
-    const req = lib.get(u, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36', Accept: 'text/html,application/json,*/*' },
-      timeout: opsi.timeoutMs || 9000
-    }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        res.resume();
-        const tujuan = new URL(res.headers.location, u);
-        if (tujuan.href !== u.href) return resolve(fetchTeksUrl(tujuan.href, opsi));
-      }
-      const chunks = [];
-      let total = 0;
-      res.on('data', (c) => { total += c.length; if (total > 1500000) req.destroy(new Error('respons terlalu besar')); else chunks.push(c); });
-      res.on('end', () => resolve({ status: res.statusCode || 0, body: Buffer.concat(chunks).toString('utf8') }));
-    });
-    req.on('timeout', () => req.destroy(new Error('Request timeout')));
-    req.on('error', reject);
+// Lewat ambilHttp bersama (redirect dibatasi 5 — implementasi lama mengikuti
+// redirect sampai URL berubah, loop A->B->A menggantung scan selamanya).
+// Status apa pun (termasuk 404) dikembalikan sebagai {status, body} seperti
+// kontrak lama; hanya error jaringan/redirect/ukuran yang melempar.
+async function fetchTeksUrl(url, opsi = {}) {
+  const res = await ambilHttp(url, {
+    timeoutMs: opsi.timeoutMs || 9000,
+    maksByte: 1500000,
+    headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36', Accept: 'text/html,application/json,*/*' }
   });
+  return { status: res.status, body: res.body.toString('utf8') };
 }
 
 function ekstraDariJson(j) {
@@ -282,8 +283,8 @@ async function prosesOsint(sock, msg, log = console.log, deps = {}) {
       : 'Format: *.osint <username>* (2-64 karakter huruf/angka/._-)\nContoh: .osint johndoe · Scan email: .osintemail nama@contoh.com\nScan per kategori: .osint <username> social (social/dev/forum/dll — kategori terpisah koma)');
     return true;
   }
-  // Kategori opsional: kata setelah target pada perintah username.
-  const tokenSisa = teks.trim().slice(teks.trim().toLowerCase().indexOf(targetBersih.toLowerCase()) + targetBersih.length).trim();
+  // Kategori opsional: kata setelah target (sisa posisional dari parser).
+  const tokenSisa = String(cmd.sisa || '').trim();
   const kategori = /^[a-z]+(,[a-z]+)*$/i.test(tokenSisa) ? tokenSisa : null;
 
   if (!deps.tanpaRateLimit && !punyaAksesPremium(msg)) {

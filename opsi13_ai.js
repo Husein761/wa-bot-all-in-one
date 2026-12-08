@@ -15,10 +15,10 @@ const https = require('https');
 const http = require('http');
 const { execFile } = require('child_process');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const { cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, streamKeBuffer, idUnik, punyaAksesPremium, jedaRateLimitMs } = require('./util');
+const { cobaAmbilGiliran, kunciPenggunaDariPesan, pesanCooldown, catatStatistik, streamKeBuffer, idUnik, punyaAksesPremium, jedaRateLimitMs, ambilHttp, normJid, nomorDariJid } = require('./util');
 const { mediaDariPesan, teksPesan } = require('./opsi2_stiker');
 const { sumberMediaDariPesan, transkripOtomatis, uraiSrt, cekWhisper } = require('./opsi10_video');
-const { updG, peekG } = require('./opsi3_grup');
+const { updG, peekG, ambilMetadataGrup } = require('./opsi3_grup');
 const { gameAktif } = require('./opsi14_games');
 
 function modelAman(nilai, bawaan) {
@@ -132,41 +132,49 @@ async function panggilOpenAIGambar(prompt, gambar, deps = {}) {
 }
 
 // Pilih penyedia berdasarkan perintah: gpt = OpenAI saja, gemini = Gemini
-// saja, ai = Gemini dulu lalu OpenAI (yang ada key-nya).
-async function jawabAI(prompt, penyedia, deps = {}) {
-  const konfigurasi = deps.konfigurasi || aiTerkonfigurasi();
-  const pakaiGemini = deps.panggilGemini || panggilGemini;
-  const pakaiOpenAI = deps.panggilOpenAI || panggilOpenAI;
+// saja, ai = Gemini dulu lalu OpenAI (yang ada key-nya). Untuk 'ai', bila
+// penyedia pertama yang terkonfigurasi GAGAL dipanggil (API down/quota), coba
+// penyedia kedua — dulu kegagalan Gemini langsung dilempar walau OpenAI sehat.
+function errorTanpaKey(pesan) {
+  const e = new Error(pesan);
+  e.kode = 'TIDAK_ADA_KEY';
+  return e;
+}
+async function jawabDenganPenyedia(penyedia, konfigurasi, panggil, deps, labelGemini = 'Gemini', labelOpenAI = 'OpenAI') {
   if (penyedia === 'gpt') {
-    if (!konfigurasi.openai) { const e = new Error('OPENAI_API_KEY belum diisi'); e.kode = 'TIDAK_ADA_KEY'; throw e; }
-    return { teks: await pakaiOpenAI(prompt, deps), penyediaDipakai: 'OpenAI' };
+    if (!konfigurasi.openai) throw errorTanpaKey('OPENAI_API_KEY belum diisi');
+    return { teks: await panggil.openai(deps), penyediaDipakai: labelOpenAI };
   }
   if (penyedia === 'gemini') {
-    if (!konfigurasi.gemini) { const e = new Error('GEMINI_API_KEY belum diisi'); e.kode = 'TIDAK_ADA_KEY'; throw e; }
-    return { teks: await pakaiGemini(prompt, deps), penyediaDipakai: 'Gemini' };
+    if (!konfigurasi.gemini) throw errorTanpaKey('GEMINI_API_KEY belum diisi');
+    return { teks: await panggil.gemini(deps), penyediaDipakai: labelGemini };
   }
-  if (konfigurasi.gemini) return { teks: await pakaiGemini(prompt, deps), penyediaDipakai: 'Gemini' };
-  if (konfigurasi.openai) return { teks: await pakaiOpenAI(prompt, deps), penyediaDipakai: 'OpenAI' };
-  const e = new Error('API key AI belum diisi'); e.kode = 'TIDAK_ADA_KEY';
-  throw e;
+  const urutan = [];
+  if (konfigurasi.gemini) urutan.push(['gemini', labelGemini]);
+  if (konfigurasi.openai) urutan.push(['openai', labelOpenAI]);
+  if (!urutan.length) throw errorTanpaKey('API key AI belum diisi');
+  let terakhir = null;
+  for (const [kunci, label] of urutan) {
+    try { return { teks: await panggil[kunci](deps), penyediaDipakai: label }; }
+    catch (e) { terakhir = e; }
+  }
+  throw terakhir;
+}
+
+async function jawabAI(prompt, penyedia, deps = {}) {
+  const konfigurasi = deps.konfigurasi || aiTerkonfigurasi();
+  return jawabDenganPenyedia(penyedia, konfigurasi, {
+    gemini: (d) => (deps.panggilGemini || panggilGemini)(prompt, d),
+    openai: (d) => (deps.panggilOpenAI || panggilOpenAI)(prompt, d)
+  }, deps);
 }
 
 async function jawabAIGambar(prompt, penyedia, gambar, deps = {}) {
   const konfigurasi = deps.konfigurasi || aiTerkonfigurasi();
-  const pakaiGemini = deps.panggilGeminiGambar || panggilGeminiGambar;
-  const pakaiOpenAI = deps.panggilOpenAIGambar || panggilOpenAIGambar;
-  if (penyedia === 'gpt') {
-    if (!konfigurasi.openai) { const e = new Error('OPENAI_API_KEY belum diisi'); e.kode = 'TIDAK_ADA_KEY'; throw e; }
-    return { teks: await pakaiOpenAI(prompt, gambar, deps), penyediaDipakai: 'OpenAI' };
-  }
-  if (penyedia === 'gemini') {
-    if (!konfigurasi.gemini) { const e = new Error('GEMINI_API_KEY belum diisi'); e.kode = 'TIDAK_ADA_KEY'; throw e; }
-    return { teks: await pakaiGemini(prompt, gambar, deps), penyediaDipakai: 'Gemini' };
-  }
-  if (konfigurasi.gemini) return { teks: await pakaiGemini(prompt, gambar, deps), penyediaDipakai: 'Gemini' };
-  if (konfigurasi.openai) return { teks: await pakaiOpenAI(prompt, gambar, deps), penyediaDipakai: 'OpenAI' };
-  const e = new Error('API key AI belum diisi'); e.kode = 'TIDAK_ADA_KEY';
-  throw e;
+  return jawabDenganPenyedia(penyedia, konfigurasi, {
+    gemini: (d) => (deps.panggilGeminiGambar || panggilGeminiGambar)(prompt, gambar, d),
+    openai: (d) => (deps.panggilOpenAIGambar || panggilOpenAIGambar)(prompt, gambar, d)
+  }, deps, 'Gemini', 'OpenAI');
 }
 
 // .ai/.gpt/.gemini <teks> — batas kata di akhir agar ".aixyz" tidak tertangkap.
@@ -234,10 +242,6 @@ async function prosesAI(sock, msg, log = console.log, deps = {}) {
       await balas('🤖 *AI Chatbot* — contoh:\n• *.ai Jelaskan fotosintesis singkat*\n• *.ai Ringkas teks ini: …*\n• *.gpt <pertanyaan>* / *.gemini <pertanyaan>*\n• Balas foto dengan *.ai jelaskan gambar ini* / *.ocr* untuk ekstrak teks\n' + ((!aiTerkonfigurasi().gemini && !aiTerkonfigurasi().openai) ? '\n' + TEKS_TANPA_KEY_AI : ''));
       return true;
     }
-  }
-  if (adalahOcr && !gambar) {
-    await balas('📷 *OCR butuh foto.* Balas foto/struk dengan *.ocr*, atau kirim foto dengan caption *.ocr*.');
-    return true;
   }
   if (prompt.length > 3000) { await balas('❌ Pertanyaan terlalu panjang (maks 3000 karakter).'); return true; }
   if (!deps.tanpaRateLimit && !punyaAksesPremium(msg)) {
@@ -343,22 +347,16 @@ function potongTts(teks, maks = 180) {
   if (kini) potongan.push(kini);
   return potongan;
 }
-function fetchBufferGet(url, maksByte = 5 * 1024 * 1024) {
-  return new Promise((resolve, reject) => {
-    let u;
-    try { u = new URL(url); } catch (e) { return reject(e); }
-    const lib = u.protocol === 'http:' ? http : https;
-    const req = lib.get(u, { headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://translate.google.com/' }, timeout: 20000 }, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) { res.resume(); return resolve(fetchBufferGet(new URL(res.headers.location, u).href, maksByte)); }
-      if (res.statusCode < 200 || res.statusCode >= 300) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
-      const chunks = [];
-      let total = 0;
-      res.on('data', (c) => { total += c.length; if (total > maksByte) req.destroy(new Error('respons TTS terlalu besar')); chunks.push(c); });
-      res.on('end', () => resolve(Buffer.concat(chunks)));
-    });
-    req.on('timeout', () => req.destroy(new Error('Request timeout')));
-    req.on('error', reject);
+// Lewat ambilHttp bersama: redirect kini dibatasi (dulu TTS bisa menggantung
+// selamanya pada redirect-loop tak berujung).
+async function fetchBufferGet(url, maksByte = 5 * 1024 * 1024) {
+  const res = await ambilHttp(url, {
+    timeoutMs: 20000,
+    maksByte,
+    headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://translate.google.com/' }
   });
+  if (res.status < 200 || res.status >= 300) throw new Error('HTTP ' + res.status);
+  return res.body;
 }
 async function unduhTtsGoogle(teks, bahasa = 'id', deps = {}) {
   const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + encodeURIComponent(bahasa) + '&q=' + encodeURIComponent(teks);
@@ -427,21 +425,22 @@ function uraiAutoAI(teks) {
   return { perintah: 'aiauto', arg: String(teks || '').trim().slice(m[0].length).trim().toLowerCase() };
 }
 function nomorSama(a, b) {
-  const norm = (v) => String(v || '').replace(/:\d+@/, '@').split('@')[0].split(':')[0];
-  return norm(a) && norm(a) === norm(b);
+  const na = nomorDariJid(normJid(String(a || '')));
+  const nb = nomorDariJid(normJid(String(b || '')));
+  return Boolean(na) && na === nb;
 }
 async function pengirimAdminGrup(sock, jid, sender) {
-  try {
-    const meta = await sock.groupMetadata(jid);
-    const p = (meta.participants || []).find((x) => [x.id, x.lid, x.phoneNumber].some((v) => v && nomorSama(v, sender)));
-    return p?.admin === 'admin' || p?.admin === 'superadmin';
-  } catch (_) { return false; }
+  // Lewat cache metadata opsi3 (TTL 60 dtk) — dulu memanggil
+  // sock.groupMetadata mentah setiap .aiauto/message auto-AI di grup.
+  const meta = await ambilMetadataGrup(sock, jid).catch(() => null);
+  const p = (meta?.participants || []).find((x) => [x.id, x.lid, x.phoneNumber].some((v) => v && nomorSama(v, sender)));
+  return p?.admin === 'admin' || p?.admin === 'superadmin';
 }
 
 async function prosesAutoAI(sock, msg, log = console.log, deps = {}) {
   const jid = msg.key.remoteJid;
   const mc = msg.message || {};
-  const teks = (mc.conversation || mc.extendedTextMessage?.text || '').trim();
+  const teks = teksPesan(mc);
   const sender = msg.key.participant || msg.key.participantPn || jid;
   const balas = (t) => sock.sendMessage(jid, { text: t }, { quoted: msg }).catch(() => {});
   const cmd = uraiAutoAI(teks);
