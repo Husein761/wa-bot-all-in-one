@@ -72,7 +72,8 @@ const LOG_LIBSIGNAL_RUTIN = [
   'Session already open',
   'Removing old closed session',
   'Closing open session in favor of incoming prekey bundle',
-  'Closing stale open session for new outgoing prekey bundle'
+  'Closing stale open session for new outgoing prekey bundle',
+  'Decrypted message with closed session.'
 ];
 
 function logLibsignalRutin(teks) {
@@ -90,6 +91,30 @@ function pasangFilterLogLibsignal() {
       asli(...args);
     };
   }
+}
+
+function pasangAntrianLogPrompt(promptAktif) {
+  const metodeDaftar = ['log', 'info', 'warn', 'error'];
+  const asli = {};
+  const antrean = [];
+  const flush = () => {
+    const item = antrean.splice(0, antrean.length);
+    for (const it of item) asli[it.metode](...it.args);
+  };
+  for (const metode of metodeDaftar) {
+    asli[metode] = console[metode].bind(console);
+    console[metode] = (...args) => {
+      const aktif = typeof promptAktif === 'function' ? promptAktif() : promptAktif;
+      if (!aktif) return asli[metode](...args);
+      if (typeof args[0] === 'string' && logLibsignalRutin(args[0])) return;
+      if (antrean.length < 500) antrean.push({ metode, args });
+    };
+  }
+  const lepas = () => {
+    for (const metode of metodeDaftar) console[metode] = asli[metode];
+    antrean.length = 0;
+  };
+  return { flush, lepas };
 }
 
 // Nama-nama subfolder akun di dirSesi (folder lain/file diabaikan), urut nama.
@@ -239,4 +264,4 @@ function punyaAksesPremium(msg) {
   return peran === 'owner' || peran === 'moderator';
 }
 
-module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner, daftarModerator, nomorPengirim, peranPengguna, punyaAksesPremium };
+module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner, daftarModerator, nomorPengirim, peranPengguna, punyaAksesPremium };

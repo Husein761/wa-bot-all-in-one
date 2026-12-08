@@ -10,7 +10,7 @@ process.env.WA_GROUPS_CONFIG = path.join(os.tmpdir(), 'wa-bot-test-groups-' + pr
 process.env.WA_RATE_LIMIT_MS = '0';
 try { fs.unlinkSync(process.env.WA_GROUPS_CONFIG); } catch (_) {}
 
-const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, pengirimAdalahOwner, jidOwner, peranPengguna, punyaAksesPremium } = require('../util');
+const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, pengirimAdalahOwner, jidOwner, peranPengguna, punyaAksesPremium } = require('../util');
 const { uraiEnv, muatEnv } = require('../env');
 const { kirimPesanAman } = require('../opsi1_pesan');
 const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
@@ -74,10 +74,37 @@ test('filter log libsignal: baris rutin disaring, baris lain lolos', () => {
   assert.ok(logLibsignalRutin('Opening session'));
   assert.ok(logLibsignalRutin('Session already closed'));
   assert.ok(logLibsignalRutin('Closing open session in favor of incoming prekey bundle'));
+  assert.ok(logLibsignalRutin('Decrypted message with closed session.'));
+  assert.ok(!logLibsignalRutin('Decrypted message with closed sessionX'));
   assert.ok(!logLibsignalRutin('Koneksi terputus, menyambung ulang'));
   assert.ok(!logLibsignalRutin('Closing sessionXYZ'));
   assert.ok(!logLibsignalRutin(''));
   assert.ok(!logLibsignalRutin(null));
+});
+
+test('antrian log prompt: log latar ditahan selama prompt aktif lalu dikuras', () => {
+  const asliLog = console.log;
+  const asliWarn = console.warn;
+  const keluar = [];
+  console.log = (...a) => keluar.push(['log', ...a]);
+  console.warn = (...a) => keluar.push(['warn', ...a]);
+  let aktif = false;
+  const pasang = pasangAntrianLogPrompt(() => aktif);
+  try {
+    console.log('bebas');
+    aktif = true;
+    console.log('[OPSI 12] log latar');
+    console.warn('Decrypted message with closed session.');
+    console.warn('peringatan lain');
+    assert.deepEqual(keluar, [['log', 'bebas']]);
+    aktif = false;
+    pasang.flush();
+    assert.deepEqual(keluar, [['log', 'bebas'], ['log', '[OPSI 12] log latar'], ['warn', 'peringatan lain']]);
+  } finally {
+    pasang.lepas();
+    console.log = asliLog;
+    console.warn = asliWarn;
+  }
 });
 
 test('daftar & hapus akun sesi: hanya folder, traversal & bukan-folder ditolak', () => {

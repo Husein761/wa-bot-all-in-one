@@ -27,7 +27,7 @@ const { buatServerDashboard } = require('./dashboard');
 const { jalankanMonitor } = require('./opsi19_monitor');
 const { execFile } = require('child_process');
 const { cekUserScanner, jalankanScanOsint, formatHasilOsint, validasiUsername, validasiEmail, TEKS_TANPA_SCANNER } = require('./opsi20_osint');
-const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, ambilStatistik } = require('./util');
+const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, ambilStatistik } = require('./util');
 
 // Redam log rutin libsignal ("Closing session" per sesi Signal) yang mengotori terminal.
 pasangFilterLogLibsignal();
@@ -38,15 +38,21 @@ const rl = readline.createInterface({ input: process.stdin, output: process.stdo
 const antrianBaris = [];
 const antrianPenanya = [];
 let masukanTutup = false;
+let promptAktif = false;
+const antrianLogPrompt = pasangAntrianLogPrompt(() => promptAktif && process.stdin.isTTY);
 rl.on('line', (line) => {
+  promptAktif = false;
+  antrianLogPrompt.flush();
   if (antrianPenanya.length) antrianPenanya.shift()(line);
   else antrianBaris.push(line);
 });
 const tanya = (q) => new Promise((res) => {
   process.stdout.write(q);
-  if (antrianBaris.length) res(antrianBaris.shift());
+  promptAktif = true;
+  const jawab = (line) => { promptAktif = false; res(line); };
+  if (antrianBaris.length) jawab(antrianBaris.shift());
   else if (masukanTutup) process.exit(0);
-  else antrianPenanya.push(res);
+  else antrianPenanya.push(jawab);
 });
 
 const SESSIONS_DIR = path.join(os.homedir(), 'wa-sesi-pribadi');
@@ -80,6 +86,7 @@ async function tutupBersih(sinyal) {
   if (adaSpamAktif()) {
     const n = hentikanSemuaSpam();
     console.log('\n🛑 Spam dihentikan (' + n + ' target). Tekan Ctrl+C lagi untuk keluar.');
+    antrianLogPrompt.flush();
     return;
   }
   if (sedangKeluar) return;
@@ -89,12 +96,15 @@ async function tutupBersih(sinyal) {
   try { if (serverDashboard) serverDashboard.close(); } catch (_) {}
   try { rl.close(); } catch (_) {}
   try { if (sock) sock.end(undefined); } catch (_) {}
+  antrianLogPrompt.flush();
   process.exit(0);
 }
 process.on('SIGINT', () => tutupBersih('SIGINT'));
 process.on('SIGTERM', () => tutupBersih('SIGTERM'));
 rl.on('close', () => {
   masukanTutup = true;
+  promptAktif = false;
+  antrianLogPrompt.flush();
   // Jangan potong aksi async yang sedang berjalan bila masih ada baris
   // ter-buffer yang menunggu giliran prompt berikutnya (mis. input dipipe).
   if (!sedangKeluar && !antrianBaris.length) { sedangKeluar = true; process.exit(0); }
