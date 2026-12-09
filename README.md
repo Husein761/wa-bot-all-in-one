@@ -2,6 +2,10 @@
 
 Bot WhatsApp berbasis Node.js + [Baileys](https://github.com/WhiskeySockets/Baileys) dengan menu interaktif di terminal: kirim pesan berantai, stiker, manajemen grup per-grup, tools J.A.R.V.I.S, video lirik otomatis, mini-games grup, meme/efek media, dan broadcast owner — inti tanpa API key (AI chatbot opsional via `.env`).
 
+<p align="center">
+  <img src="docs/gambar/banner.png" alt="WA Bot Terminal — All-in-One" width="100%">
+</p>
+
 ## 👨‍💻 Pembuat
 - **Pembuat tools:** Husein761 — [github.com/Husein761](https://github.com/Husein761)
 - **Instagram:** [@hsnn.2014](https://www.instagram.com/hsnn.2014/) — https://www.instagram.com/hsnn.2014/
@@ -42,6 +46,40 @@ Ketik **`.menu`** di grup atau di chat pribadi ke nomor bot untuk daftar lengkap
 - **Efek Media (Opsi 15):** `!meme Teks Atas | Teks Bawah` (balas foto), `!removebg` (hapus latar solid → transparan), `!nightcore`/`!bass`/`!chipmunk` (balas audio/video)
 - **Broadcast Owner (Opsi 16):** `.bcgc <pesan>` ke semua grup dengan jeda aman, `.jadwalbc HH:MM <pesan>` harian — khusus `OWNER_NUMBER`; bot juga melapor ke owner saat masuk/keluar grup atau sesi logout
 - **Masa Aktif Grup:** `.setexpired YYYY-MM-DD`/`off`, `.cehexpired` — lewat tanggal itu bot pamit lalu keluar otomatis
+
+## 📸 Tampilan & Tools
+
+<p align="center">
+  <img src="docs/gambar/fitur-tools.png" alt="20 modul tools WA Bot Terminal" width="100%">
+</p>
+
+**Terminal interaktif** — menu 0–13, status sesi, statistik, dan tools bonus:
+
+<p align="center">
+  <img src="docs/gambar/terminal-menu.png" alt="Menu utama terminal WA Bot" width="100%">
+  <img src="docs/gambar/terminal-tools.png" alt="Tools bonus terminal WA Bot" width="100%">
+</p>
+
+**Dashboard web** (`http://127.0.0.1:3000`) — statistik, kirim pesan, broadcast/jadwal, dan pengaturan grup lengkap:
+
+<table>
+<tr>
+<td width="50%"><img src="docs/gambar/dashboard.png" alt="Dashboard web WA Bot"></td>
+<td width="50%"><img src="docs/gambar/dashboard-grup.png" alt="Pengaturan grup di dashboard"></td>
+</tr>
+</table>
+
+**Menu WhatsApp** — balasan `.menu` asli, dibagi per kategori:
+
+<table>
+<tr>
+<td width="33%"><img src="docs/gambar/menu-wa-admin.png" alt="Menu admin grup"></td>
+<td width="33%"><img src="docs/gambar/menu-wa-fitur.png" alt="Menu stiker, AI, games"></td>
+<td width="33%"><img src="docs/gambar/menu-wa-lanjutan.png" alt="Menu owner, RPG, utilitas"></td>
+</tr>
+</table>
+
+> Tangkapan layar memakai data contoh (akun, grup, dan statistik demo) — bukan nomor/grup asli.
 
 ## 📋 Persyaratan
 - Node.js 18+
@@ -316,6 +354,7 @@ android-app/      Proyek Android (Java): MainActivity + Foreground Service + boo
 .env.example      Contoh konfigurasi .env (salin menjadi .env)
 groups_config.json  Konfigurasi per-grup (otomatis, gitignored)
 test/bot.test.js  Unit test pure functions & fake-sock integration (npm test)
+docs/gambar/      Banner & tangkapan layar README (data demo)
 ```
 
 ## 💡 Tips
