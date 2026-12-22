@@ -138,12 +138,12 @@ cp .env.example .env
 
 Bot yang sama bisa berjalan **di dalam HP Android** lewat APK — bukan lewat Termux/server. Di dalam APK sudah terbundel runtime Node.js, lalu bot dijalankan oleh **Foreground Service**: bot tetap hidup di latar belakang (termasuk saat layar mati dan setelah aplikasi ditutup), ada notifikasi “WA Bot Terminal berjalan” selama bot aktif, dan bot menyala lagi **otomatis setelah HP reboot** bila terakhir ditekan **Mulai Bot**.
 
-> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.10.3-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.3-android1).
+> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.12.0-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.0-android1).
 
 ### Unduh & install (cara paling mudah, tanpa build)
 
 1. Buka halaman **[Releases](https://github.com/Husein761/wa-bot-all-in-one/releases)**.
-2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.10.3-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.10.3-android1) (±136 MB).
+2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.12.0-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.0-android1) (±136 MB).
 3. Ketuk file APK dari file manager → **Install**. Bila Android meminta izin “install dari sumber tak dikenal”, izinkan sekali untuk aplikasi file manager kamu (ini pengaturan standar Android untuk semua APK di luar Play Store).
 
 APK ini **universal — satu file untuk semua perangkat**:
@@ -167,6 +167,8 @@ adb install -r wa-bot-terminal.apk
    Setelah terhubung (ONLINE), semua opsi menu terbuka otomatis. (Bila `WA_BOT_METODE=1|2` diset di env, bot langsung menyambung di latar belakang tanpa langkah ini.)
 3. Setelah terhubung, tutup aplikasi — **bot tetap berjalan di latar belakang**. Berhentikan dari tombol **Stop** di aplikasi atau dari notifikasi yang sedang tampil.
 4. **Update ke versi baru cukup install menimpa** file APK baru — sesi WhatsApp & konfigurasi bot tidak hilang.
+
+APK **v1.12.0-android1** membundel bot v1.12.0 lengkap: J.A.R.V.I.S agen AI lokal, TUI terminal (desktop), serta dashboard web semua fitur terminal `[1]`–`[13]` + unggah/unduh berkas. Di HP, buka `http://127.0.0.1:3000` di browser untuk memakai dashboard saat bot berjalan.
 
 ### Batasan v1
 
@@ -233,6 +235,8 @@ npm test        # unit test (node --test) + npm run check
 - **Sinkronisasi sesi akun dari browser (`terminal.js`):** aksi akun dari dashboard memakai guard anti-tumpang-tindih (409 bila aksi lain berjalan), membatalkan prompt menu terminal yang sedang menunggu dan mengakhiri loop menu lama lewat penomoran generasi, menghentikan spam aktif sebelum reset sesi, membersihkan QR/pairing lama, serta menghapus `api_config.json` lama saat pengguna memilih QR/Pairing agar benar-benar berpindah dari mode Cloud API (kredensial Cloud baru tetap ditulis mode `0600` dan tidak pernah dikembalikan ke browser).
 - **Perbaikan bug:** `pullFile()` di `opsi9_adb.js` kini memakai parameter `tujuanLokal` (sebelumnya variabel `pathLokal` yang tidak ada sehingga pull file gagal); unggahan chunked melewati batas kini dibalas 413 dengan bersih alih-alih memutus koneksi.
 - **Paket & tes:** versi `1.12.0`; `npm run check` mencakup `dashboard_fitur.js`; tes regresi baru `test/dashboard-lengkap.test.js` (panel & endpoint fitur, unggah streaming/validasi/batas/unduh aman, tools bonus + konfirmasi & persetujuan J.A.R.V.I.S, spam + stop, callback akun, backup + matikan dashboard, ADB dengan `adb` palsu, render video dengan `ffmpeg` palsu, OSINT dengan `user-scanner` palsu) dan `test/dashboard-fitur.test.js` (sanitasi nama, batas unggah, pembersihan berkas lama, pemangkasan job) — total 140 test: 130 pass, 10 skip (butuh ffmpeg asli).
+
+- **APK Android `v1.12.0-android1`:** source `android-app/` + `scripts/buat-apk.sh` dipulihkan dari snapshot rilis sebelumnya dan diperbarui — `versionCode` 8, `versionName` `1.12.0-android1`, staging script kini menyalin semua modul bot baru (`dashboard_fitur.js`, `jarvis_*.js`, `tui_*.js`) sehingga fitur v1.11.0–v1.12.0 ikut terbundel di APK universal multi-ABI. Rilis GitHub: [`v1.12.0-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.0-android1) (snapshot source build ada di tag tersebut).
 
 ## 📝 Changelog — v1.11.0
 - **TUI layar penuh otomatis untuk seluruh aplikasi (`tui_aplikasi.js`, `terminal.js`):** `node terminal.js` di terminal interaktif (TTY) kini langsung membuka buffer layar alternatif layar penuh ala nano/htop — bukan hanya saat memilih menu `[4]` — dengan header/status bar live (koneksi WA, akun, jumlah tool, jam), transkrip log/QR yang bisa digulir `PgUp`/`PgDn`, riwayat input `↑`/`↓`, editor baris, penangkapan `console.log/info/warn/error/debug` ke transkrip, dan pemulihan terminal saat keluar/SIGTERM. Menu `[4]` J.A.R.V.I.S berbagi bingkai yang sama (tanpa buffer alternatif bersarang) dengan konfirmasi `y/N` di layar, Ctrl+C membatalkan konfirmasi/mengosongkan input lalu keluar, dan `/quit` kembali ke menu utama. Input/output non-TTY/pipa atau `TERM=dumb` tetap memakai mode baris biasa; `WA_TUI=0` mematikan TUI otomatis aplikasi (menu utama kembali mode baris, menu `[4]` tetap bisa membuka TUI J.A.R.V.I.S mandiri di TTY).
@@ -392,7 +396,7 @@ dashboard.js      Web dashboard browser (HTTP bawaan Node, nyala otomatis di 127
 dashboard_fitur.js Helper dashboard tanpa dependensi: pengelola unggahan streaming + sanitasi nama/ekstensi, pengelola job latar (video lirik/OSINT)
 opsi20_osint.js   OSINT scanner username/email via binary eksternal user-scanner (menu 13 + WA .osint)
 ecosystem.config.js Konfigurasi PM2 (24/7, restart backoff) | Dockerfile: image Docker (Node 20 + ffmpeg + yt-dlp)
-android-app/      Proyek Android (Java): MainActivity + Foreground Service + boot autostart | scripts/buat-apk.sh: build APK arm64
+android-app/      Proyek Android (Java): MainActivity + Foreground Service + boot autostart | scripts/buat-apk.sh: build APK universal multi-ABI (snapshot di tag rilis)
 .env.example      Contoh konfigurasi .env (salin menjadi .env)
 groups_config.json  Konfigurasi per-grup (otomatis, gitignored)
 test/bot.test.js  Unit test pure functions & fake-sock integration (npm test)
