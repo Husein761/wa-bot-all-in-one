@@ -14,6 +14,10 @@ const { cekFFmpeg } = require('./opsi2_stiker');
 // Routing pesan WA kini di handler.js — terminal hanya memakai yang ini:
 const { loadG, getG, updG, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, invalidasiMetadataGrup, botAdalahAdmin, prosesGrupKedaluwarsa } = require('./opsi3_grup');
 const { getSystemStatus, getPublicIP, getWikipedia, getCuaca, hitungMatematika, getWaktu, encodeBase64, decodeBase64, konversiSatuan, translateText, getFakta, getQuote, getIpInfo } = require('./opsi4_jarvis');
+const { prosesAgenCerdas, modelOllama } = require('./jarvis_agent');
+const { daftarTool } = require('./jarvis_tools');
+const { jalankanTuiJarvis } = require('./tui_jarvis');
+const { version: VERSI_BOT } = require('./package.json');
 const { kirimSpam, hentikanSemuaSpam, adaSpamAktif } = require('./opsi5_spam');
 const { cekAdb, daftarPerangkat, ambilInfoPerangkat, screenshot, installApk, pushFile, pullFile, shellPerangkat, rebootPerangkat, uninstallPaket, namaPaketValid } = require('./opsi9_adb');
 const { buatVideoLirik, cekFFmpegVideo, cekWhisper, transkripOtomatis, uraiLrc, uraiSrt, bagiWaktuRata, durasiAudioFile, slugJudul } = require('./opsi10_video');
@@ -31,20 +35,56 @@ const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, pas
 // Redam log rutin libsignal ("Closing session" per sesi Signal) yang mengotori terminal.
 pasangFilterLogLibsignal();
 
-const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+let rl = null;
+let tuiAktif = false;
+let pemulihTui = null;
+let penangkapLogTui = null;
 // Antrian baris manual: rl.question membuang baris yang tiba di antara dua prompt
 // (mis. saat input dipipe sekaligus). Di sini baris di-buffer sampai ditanya.
 const antrianBaris = [];
 const antrianPenanya = [];
 let masukanTutup = false;
 let promptAktif = false;
-const antrianLogPrompt = pasangAntrianLogPrompt(() => promptAktif && process.stdin.isTTY);
-rl.on('line', (line) => {
-  promptAktif = false;
-  antrianLogPrompt.flush();
-  if (antrianPenanya.length) antrianPenanya.shift()(line);
-  else antrianBaris.push(line);
-});
+const antrianLogPrompt = pasangAntrianLogPrompt(
+  () => Boolean(penangkapLogTui) || tuiAktif || (promptAktif && process.stdin.isTTY),
+  {
+    tangkap: (metode, args) => {
+      if (typeof penangkapLogTui !== 'function') return false;
+      penangkapLogTui(metode, args);
+      return true;
+    }
+  }
+);
+function pasangRl() {
+  masukanTutup = false;
+  rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  rl.on('line', (line) => {
+    promptAktif = false;
+    antrianLogPrompt.flush();
+    if (antrianPenanya.length) antrianPenanya.shift()(line);
+    else antrianBaris.push(line);
+  });
+  rl.on('close', () => {
+    masukanTutup = true;
+    promptAktif = false;
+    antrianLogPrompt.flush();
+    if (tuiAktif) return;
+    // Jangan potong aksi async yang sedang berjalan bila masih ada baris
+    // ter-buffer yang menunggu giliran prompt berikutnya (mis. input dipipe).
+    if (!sedangKeluar && !antrianBaris.length) { sedangKeluar = true; process.exit(0); }
+  });
+  try { process.stdin.resume(); } catch (_) {}
+}
+function tutupRlSementara() {
+  if (!rl) return;
+  const lama = rl;
+  rl = null;
+  try {
+    lama.removeAllListeners('line');
+    lama.removeAllListeners('close');
+    lama.close();
+  } catch (_) {}
+}
 const tanya = (q) => new Promise((res) => {
   process.stdout.write(q);
   promptAktif = true;
@@ -80,6 +120,8 @@ let serverDashboard = null;
 // alur tautan (pilih metode + buat soket), bukan menunda ke menu tanpa WA.
 let paksaHubungkan = false;
 
+pasangRl();
+
 // Ctrl+C pertama saat spam berjalan = hentikan spam saja; tanpa spam = keluar bersih.
 async function tutupBersih(sinyal) {
   if (adaSpamAktif()) {
@@ -90,24 +132,21 @@ async function tutupBersih(sinyal) {
   }
   if (sedangKeluar) return;
   sedangKeluar = true;
+  if (typeof pemulihTui === 'function') {
+    const pulihkan = pemulihTui;
+    pemulihTui = null;
+    try { pulihkan(); } catch (_) {}
+  }
   console.log('\n👋 Menutup bot (' + sinyal + ')...');
   if (timerSambungUlang) { clearTimeout(timerSambungUlang); timerSambungUlang = null; }
   try { if (serverDashboard) serverDashboard.close(); } catch (_) {}
-  try { rl.close(); } catch (_) {}
+  try { if (rl) rl.close(); } catch (_) {}
   try { if (sock) sock.end(undefined); } catch (_) {}
   antrianLogPrompt.flush();
   process.exit(0);
 }
 process.on('SIGINT', () => tutupBersih('SIGINT'));
 process.on('SIGTERM', () => tutupBersih('SIGTERM'));
-rl.on('close', () => {
-  masukanTutup = true;
-  promptAktif = false;
-  antrianLogPrompt.flush();
-  // Jangan potong aksi async yang sedang berjalan bila masih ada baris
-  // ter-buffer yang menunggu giliran prompt berikutnya (mis. input dipipe).
-  if (!sedangKeluar && !antrianBaris.length) { sedangKeluar = true; process.exit(0); }
-});
 
 // Bersihkan berkas temp basi (QR/stiker yang tertinggal lebih dari 1 jam).
 function hapusTempLama() {
@@ -170,7 +209,7 @@ function cetakHeader() {
     // begitu semua opsi terbuka otomatis setelah ONLINE.
     console.log(' 📴 BELUM TERHUBUNG KE WHATSAPP — hanya opsi tanpa WA:');
     console.log(' [2] Opsi 2 : Info & Status Stiker (!s & !a)');
-    console.log(' [4] Opsi 4 : J.A.R.V.I.S Assistant & Tools (No Key)');
+    console.log(' [4] Opsi 4 : J.A.R.V.I.S Agent — TUI layar penuh (diagnosa, perbaiki, kelola bot/WA)');
     console.log(' [6] Hubungkan Perangkat / Ganti Akun WhatsApp');
     console.log(' [8] Opsi 8 : Tools Bonus (Waktu, Terjemahan, Konversi, Base64, dll)');
     console.log(' [9] Opsi 9 : ADB Console — perangkat sendiri via USB/WiFi debugging (lokal terminal)');
@@ -184,7 +223,7 @@ function cetakHeader() {
     console.log(' [1] Opsi 1 : Kirim Pesan Berantai (Anti-Banned)');
     console.log(' [2] Opsi 2 : Info & Status Stiker (!s & !a)');
     console.log(' [3] Opsi 3 : Manajemen Grup Custom (Per-Grup)');
-    console.log(' [4] Opsi 4 : J.A.R.V.I.S Assistant & Tools (No Key)');
+    console.log(' [4] Opsi 4 : J.A.R.V.I.S Agent — TUI layar penuh (diagnosa, perbaiki, kelola bot/WA)');
     console.log(' [5] Opsi 5 : Spam Pesan Terkontrol (Delay Anti-Banned)');
     console.log(' [6] Opsi 6 : Ganti / Tambah / Hapus Akun WhatsApp');
     console.log(' [7] Refresh Status Koneksi');
@@ -360,44 +399,62 @@ async function jalankanTranslateTerminal() {
   if (teks) console.log('\n' + (await translateText(teks, tujuan)));
 }
 
-async function menuOpsi4Jarvis() {
-  console.log('\n--- [OPSI 4: J.A.R.V.I.S ASSISTANT & TOOLS] ---');
-  console.log(' [1] Cek Kondisi Sistem (CPU, RAM, Uptime)');
-  console.log(' [2] Cek Alamat IP Publik');
-  console.log(' [3] Pencarian Wikipedia');
-  console.log(' [4] Cek Cuaca Kota');
-  console.log(' [5] Kalkulator Cepat');
-  console.log(' [6] Buat QR Code di Terminal');
-  console.log(' [7] Waktu Sekarang (WIB/WITA/WIT)');
-  console.log(' [8] Terjemahan Teks (tanpa API key)');
-  console.log(' [9] Konversi Satuan / Suhu');
-  console.log(' [0] Kembali');
+function konteksTerminalAgen() {
+  return {
+    sock,
+    log: console.log,
+    rootDir: __dirname,
+    dariWA: false,
+    izinkanInstal: true,
+    getStatus: () => ({
+      status: statusBot,
+      akun: sock && sock.user && sock.user.id ? String(sock.user.id).split(':')[0] : '-'
+    })
+  };
+}
 
-  const sub = (await tanya('Pilih sub-menu Jarvis [0-9]: ')).trim();
-  if (sub === '1') console.log('\n' + getSystemStatus());
-  else if (sub === '2') console.log('\n' + (await getPublicIP()));
-  else if (sub === '3') {
-    const q = await tanya('Kata kunci Wikipedia: ');
-    if (q) console.log('\n' + (await getWikipedia(q)));
-  } else if (sub === '4') {
-    const k = await tanya('Nama Kota: ');
-    if (k) console.log('\n' + (await getCuaca(k)));
-  } else if (sub === '5') {
-    const r = await tanya('Rumus (contoh 25 * 4 + 10): ');
-    if (r) console.log('\n' + hitungMatematika(r));
-  } else if (sub === '6') {
-    const t = await tanya('Teks atau Link untuk QR Code: ');
-    if (t) {
-      console.log('');
-      qrcode.generate(t, { small: true });
-    }
-  } else if (sub === '7') {
-    console.log('\n' + getWaktu());
-  } else if (sub === '8') {
-    await jalankanTranslateTerminal();
-  } else if (sub === '9') {
-    const k = await tanya('Konversi (contoh 10 km m / 100 c f / 1 jam detik): ');
-    if (k) console.log('\n' + konversiSatuan(k));
+function statusTuiJarvis() {
+  let koneksi = 'Belum terhubung';
+  if (sudahTerhubungWA(statusBot)) koneksi = 'ONLINE';
+  else if (/Terputus/i.test(statusBot)) koneksi = 'Terputus';
+  else if (/SESI BERAKHIR|logout/i.test(statusBot)) koneksi = 'Logout';
+  else if (/menunggu/i.test(statusBot)) koneksi = 'Menunggu login';
+  else if (/Menghubungkan/i.test(statusBot)) koneksi = 'Menghubungkan';
+  const akun = akunAktif || (sock && sock.user && sock.user.id ? String(sock.user.id).split(':')[0] : '-');
+  const nativeSaja = String(process.env.JARVIS_LLM || '').toLowerCase() === 'native';
+  return {
+    koneksi,
+    akun,
+    mesin: nativeSaja ? 'Native' : 'Native+Ollama ' + modelOllama(),
+    tool: daftarTool().length,
+    versi: VERSI_BOT
+  };
+}
+
+async function menuOpsi4Jarvis() {
+  // Menu [4] langsung membuka TUI layar penuh J.A.R.V.I.S (ala OpenJarvis).
+  const interaktif = Boolean(process.stdin.isTTY && process.stdout.isTTY && typeof process.stdin.setRawMode === 'function');
+  promptAktif = false;
+  antrianLogPrompt.flush();
+  tuiAktif = interaktif;
+  tutupRlSementara();
+  try {
+    await jalankanTuiJarvis({
+      konteks: () => konteksTerminalAgen(),
+      status: () => statusTuiJarvis(),
+      jalankan: (teks, ctx, opsi) => prosesAgenCerdas(teks, ctx, opsi),
+      tangkapLog: (cb) => { penangkapLogTui = cb; },
+      daftarPemulih: (fn) => { pemulihTui = fn; }
+    });
+  } finally {
+    penangkapLogTui = null;
+    pemulihTui = null;
+    tuiAktif = false;
+    promptAktif = false;
+    try { process.stdin.setRawMode(false); } catch (_) {}
+    try { process.stdin.resume(); } catch (_) {}
+    pasangRl();
+    antrianLogPrompt.flush();
   }
 }
 

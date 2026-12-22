@@ -374,7 +374,7 @@ async function prosesGrupKedaluwarsa(sock, log = console.log) {
 const streamToBuf = streamKeBuffer;
 
 // Perintah bot yang dikecualikan dari moderasi & tidak perlu masuk cache anti-delete.
-const RE_PERINTAH_BOT = /^(!|\.)(s|a|sa|stiker|sticker|tt|tiktok|ig|instagram|ytmp3|ytmp4|yt|youtube|mp3|ai|gpt|gemini|tebakkata|susunkata|math|family100|hint|stopgame|leaderboard|topskor|skorku|afk|unafk|remind|remindlist|cancelremind|salat|jadwalsalat|jadwalsolat|meme|removebg|nobg|rembg|nightcore|bass|chipmunk|bcgc|jadwalbc|jadwalbclist|jadwalbchapus|osint|osintemail|cekuser|cekusername|ocr|transkrip|transcribe|stt|tts|aiauto|daily|work|slot|transfer|saldo|balance|cekkoin|topkoin|profile|rank|profil|img2pdf|mergepdf|komprespdf|kompres|brat|qc|quotedchat|setexpired|cehexpired|expired|perpanjang|ping|wiki|cuaca|hitung|kalkulator|qr|ip|ipinfo|sysinfo|jarvis|joke|menu|help|bantuan|videolirik|vidlirik|lirikvideo|vlyric|vl|lirik|rvo|readviewonce|penel|panel|spam|stopspam|waktu|time|jam|fakta|quote|kutipan|base64|unbase64|decode64|translate|tr|konversi|convert|add|kick|promote|demote|setmsgadmin|setinfoadmin|setaddadmin|setgcpic|setfotogrup|delgcpic|hapusfotogrup|gcpic|fotogrup|creategroup|buatgrup|joingroup|gabunggrup|listgroups|daftargrup|requests|requestlist|joinrequests|approverequest|rejectrequest)(?=\s|$)/i;
+const RE_PERINTAH_BOT = /^(!|\.)(s|a|sa|stiker|sticker|tt|tiktok|ig|instagram|ytmp3|ytmp4|yt|youtube|mp3|ai|gpt|gemini|tebakkata|susunkata|math|family100|hint|stopgame|leaderboard|topskor|skorku|afk|unafk|remind|remindlist|cancelremind|salat|jadwalsalat|jadwalsolat|meme|removebg|nobg|rembg|nightcore|bass|chipmunk|bcgc|jadwalbc|jadwalbclist|jadwalbchapus|osint|osintemail|cekuser|cekusername|ocr|transkrip|transcribe|stt|tts|aiauto|daily|work|slot|transfer|saldo|balance|cekkoin|topkoin|profile|rank|profil|img2pdf|mergepdf|komprespdf|kompres|brat|qc|quotedchat|setexpired|cehexpired|expired|perpanjang|ping|wiki|cuaca|hitung|kalkulator|qr|ip|ipinfo|sysinfo|jarvis|diagnosa|doctor|perbaiki|fix|joke|menu|help|bantuan|videolirik|vidlirik|lirikvideo|vlyric|vl|lirik|rvo|readviewonce|penel|panel|spam|stopspam|waktu|time|jam|fakta|quote|kutipan|base64|unbase64|decode64|translate|tr|konversi|convert|add|kick|promote|demote|setmsgadmin|setinfoadmin|setaddadmin|setgcpic|setfotogrup|delgcpic|hapusfotogrup|gcpic|fotogrup|creategroup|buatgrup|joingroup|gabunggrup|listgroups|daftargrup|requests|requestlist|joinrequests|approverequest|rejectrequest)(?=\s|$)/i;
 
 function labelMediaPesan(mc) {
   if (mc.stickerMessage) return '[Stiker]';
@@ -518,6 +518,9 @@ function teksMenuWA() {
     "• *!brat <teks>* stiker teks minimalis, *.qc* balas pesan jadi stiker quoted-chat",
     "",
     "*🧠 J.A.R.V.I.S & UTILITAS*",
+    "• *.jarvis <perintah>* — Agen AI lokal (di perangkat): perbaiki bug, cek instalasi, kelola grup/WA",
+    "• *.diagnosa* / *.perbaiki* (khusus owner) — Doctor instalasi & perbaikan otomatis",
+    "• Contoh: .jarvis aktifkan antilink di grup ini • .jarvis kirim pesan ke 628xxx: halo",
     "• *!sysinfo* / *!ip* — Cek status server & IP publik",
     "• *!ping* — Cek kecepatan respon bot",
     "• *!wiki <topik>* — Cari ringkasan Wikipedia",

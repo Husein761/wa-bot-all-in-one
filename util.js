@@ -156,10 +156,16 @@ function pasangFilterLogLibsignal() {
   }
 }
 
-function pasangAntrianLogPrompt(promptAktif) {
+function pasangAntrianLogPrompt(promptAktif, opsi = {}) {
   const metodeDaftar = ['log', 'info', 'warn', 'error'];
   const asli = {};
   const antrean = [];
+  const tangkap = (metode, args) => {
+    if (typeof opsi.tangkap === 'function') {
+      try { if (opsi.tangkap(metode, args)) return; } catch (_) {}
+    }
+    if (antrean.length < 500) antrean.push({ metode, args });
+  };
   const flush = () => {
     const item = antrean.splice(0, antrean.length);
     for (const it of item) asli[it.metode](...it.args);
@@ -172,11 +178,11 @@ function pasangAntrianLogPrompt(promptAktif) {
       const saring = hasilSaringBadMac(args);
       if (saring === '') return;
       if (saring) {
-        if (antrean.length < 500) antrean.push({ metode: 'warn', args: [saring] });
+        tangkap('warn', [saring]);
         return;
       }
       if (typeof args[0] === 'string' && logLibsignalRutin(args[0])) return;
-      if (antrean.length < 500) antrean.push({ metode, args });
+      tangkap(metode, args);
     };
   }
   const lepas = () => {

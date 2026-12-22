@@ -2,7 +2,9 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
-const { ambilHttp } = require('./util');
+const { ambilHttp, pengirimAdalahOwner } = require('./util');
+const { ambilMetadataGrup, sameUser } = require('./opsi3_grup');
+const { prosesAgenCerdas, jalankanRencana, UMPAN_BALIK } = require('./jarvis_agent');
 
 // Lewat ambilHttp bersama (batas redirect/byte/timeout di satu tempat).
 // Parameter redirects lama dipertahankan demi kompatibilitas pemanggil lama.
@@ -369,20 +371,113 @@ async function getIpInfo(target) {
   }
 }
 
+// ---------- Agen J.A.R.V.I.S lokal (di perangkat) -------------------------
+// !jarvis <teks>  -> agen native (offline) atau Ollama lokal bila aktif
+// !diagnosa       -> doctor instalasi
+// !perbaiki       -> perbaiki masalah otomatis
+// Aksi berisiko (kirim/spam/broadcast/kick/ubah file) butuh balasan YA.
+const PENDING_TTL_MS = 120000;
+const pendingKonfirmasi = new Map(); // pengirim -> { langkah, waktu }
+
+function teksMasuk(msg) {
+  const mc = (msg && msg.message) || {};
+  return String(mc.conversation || mc.extendedTextMessage?.text || mc.imageMessage?.caption || mc.videoMessage?.caption || '').trim();
+}
+
+function potongTeks(teks, maks = 4000) {
+  const s = String(teks || '');
+  return s.length > maks ? s.slice(0, maks) + '\n… (dipotong)' : s;
+}
+
+async function buatKonteksWA(sock, msg, log = console.log) {
+  const jid = msg.key.remoteJid;
+  const pengirim = msg.key.participant || msg.key.participantPn || jid;
+  const owner = pengirimAdalahOwner(msg);
+  let adminGrup = false;
+  if (jid && String(jid).endsWith('@g.us')) {
+    try {
+      const meta = await ambilMetadataGrup(sock, jid);
+      const part = meta?.participants?.find((p) => sameUser(p, pengirim));
+      adminGrup = part?.admin === 'admin' || part?.admin === 'superadmin';
+    } catch (_) {}
+  }
+  return {
+    sock, msg, jid, pengirim, owner, adminGrup, dariWA: true, log,
+    getStatus: () => ({
+      status: sock && sock.user ? 'ONLINE ✅' : 'Belum terhubung',
+      akun: sock && sock.user && sock.user.id ? String(sock.user.id).split(':')[0] : '-'
+    }),
+    konfirmasi: async () => 'tunda'
+  };
+}
+
+async function tanganiAgenWA(sock, msg, teks, log, opsi = {}) {
+  const jid = msg.key.remoteJid;
+  const ctx = await buatKonteksWA(sock, msg, log);
+  if (!ctx.owner && !ctx.adminGrup) {
+    await sock.sendMessage(jid, { text: '⛔ Perintah J.A.R.V.I.S ini khusus owner bot (isi OWNER_NUMBER di .env) atau admin grup untuk pengaturan grup.' }, { quoted: msg });
+    return true;
+  }
+  const hasil = await prosesAgenCerdas(teks, ctx, Object.assign({ log }, opsi));
+  if (hasil && hasil.tertunda && Array.isArray(hasil.langkah)) {
+    pendingKonfirmasi.set(ctx.pengirim, { langkah: hasil.langkah, waktu: Date.now() });
+  }
+  await sock.sendMessage(jid, { text: potongTeks(hasil && hasil.teks ? hasil.teks : '✅ Selesai.') }, { quoted: msg });
+  log('[OPSI 4 - JARVIS] agen (' + (hasil && hasil.mesin ? hasil.mesin : 'native') + '): ' + String(teks).slice(0, 80));
+  return true;
+}
+
 async function prosesJarvis(sock, msg, log = console.log) {
   const jid = msg.key.remoteJid;
   const mc = msg.message || {};
   const txt = (mc.conversation || mc.extendedTextMessage?.text || mc.imageMessage?.caption || mc.videoMessage?.caption || '').trim();
+
+  // Balasan konfirmasi untuk aksi berisiko yang tertunda (YA / BATAL).
+  const pengirim = msg.key.participant || msg.key.participantPn || jid;
+  const tertunda = pendingKonfirmasi.get(pengirim);
+  if (tertunda) {
+    if (Date.now() - tertunda.waktu > PENDING_TTL_MS) {
+      pendingKonfirmasi.delete(pengirim);
+    } else if (/^(ya|yes|lanjut|lanjutkan|oke|ok)$/i.test(txt)) {
+      pendingKonfirmasi.delete(pengirim);
+      const ctx = await buatKonteksWA(sock, msg, log);
+      const hasil = await jalankanRencana({ langkah: tertunda.langkah }, ctx, { dikonfirmasi: true });
+      await sock.sendMessage(jid, { text: potongTeks(hasil.teks) }, { quoted: msg });
+      return true;
+    } else if (/^(batal|tidak|no|gak|nggak|cancel)$/i.test(txt)) {
+      pendingKonfirmasi.delete(pengirim);
+      await sock.sendMessage(jid, { text: '⏹️ Aksi dibatalkan.' }, { quoted: msg });
+      return true;
+    }
+  }
+
   if (!/^[!./]/.test(txt)) return false;
 
   const args = txt.slice(1).split(/\s+/);
   const cmd = args[0].toLowerCase();
   const prm = args.slice(1).join(' ');
 
-  if (cmd === 'sysinfo' || cmd === 'jarvis') {
+  if (cmd === 'sysinfo') {
     await sock.sendMessage(jid, { text: getSystemStatus() }, { quoted: msg });
     log('[OPSI 4 - JARVIS] Cek sysinfo oleh ' + jid);
     return true;
+  }
+  if (cmd === 'jarvis') {
+    if (!prm) {
+      await sock.sendMessage(jid, { text: UMPAN_BALIK }, { quoted: msg });
+      return true;
+    }
+    // "!jarvis ai <teks>" memaksa mesin Ollama lokal (bila ada).
+    let teks = prm;
+    let opsi = {};
+    if (/^ai\s+/i.test(prm)) { teks = prm.replace(/^ai\s+/i, ''); opsi = { mesin: 'ollama' }; }
+    return tanganiAgenWA(sock, msg, teks, log, opsi);
+  }
+  if (cmd === 'diagnosa' || cmd === 'doctor') {
+    return tanganiAgenWA(sock, msg, 'diagnosa', log);
+  }
+  if (cmd === 'perbaiki' || cmd === 'fix') {
+    return tanganiAgenWA(sock, msg, prm ? 'perbaiki ' + prm : 'perbaiki', log);
   }
   if (cmd === 'ip') {
     await sock.sendMessage(jid, { text: await getPublicIP() }, { quoted: msg });
@@ -490,5 +585,7 @@ module.exports = {
   getFakta,
   getQuote,
   getIpInfo,
-  prosesJarvis
+  prosesJarvis,
+  buatKonteksWA,
+  pendingKonfirmasi
 };
