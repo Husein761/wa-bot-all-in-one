@@ -16,7 +16,8 @@ const { loadG, getG, updG, prosesMemberGrup, prosesPesanDihapus, prosesPermintaa
 const { getSystemStatus, getPublicIP, getWikipedia, getCuaca, hitungMatematika, getWaktu, encodeBase64, decodeBase64, konversiSatuan, translateText, getFakta, getQuote, getIpInfo } = require('./opsi4_jarvis');
 const { prosesAgenCerdas, modelOllama } = require('./jarvis_agent');
 const { daftarTool } = require('./jarvis_tools');
-const { jalankanTuiJarvis } = require('./tui_jarvis');
+const { jalankanTuiJarvis, teksEntriAwal, teksBantuanTui, uraikanPerintahTui } = require('./tui_jarvis');
+const { pasangTuiAplikasi, bisaPakaiTuiAplikasi } = require('./tui_aplikasi');
 const { version: VERSI_BOT } = require('./package.json');
 const { kirimSpam, hentikanSemuaSpam, adaSpamAktif } = require('./opsi5_spam');
 const { cekAdb, daftarPerangkat, ambilInfoPerangkat, screenshot, installApk, pushFile, pullFile, shellPerangkat, rebootPerangkat, uninstallPaket, namaPaketValid } = require('./opsi9_adb');
@@ -36,6 +37,9 @@ const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, pas
 pasangFilterLogLibsignal();
 
 let rl = null;
+let tuiApp = null;
+let modeAplikasi = 'menu';
+let jarvisKonfirmasiAktif = false;
 let tuiAktif = false;
 let pemulihTui = null;
 let penangkapLogTui = null;
@@ -85,14 +89,19 @@ function tutupRlSementara() {
     lama.close();
   } catch (_) {}
 }
-const tanya = (q) => new Promise((res) => {
-  process.stdout.write(q);
-  promptAktif = true;
-  const jawab = (line) => { promptAktif = false; res(line); };
-  if (antrianBaris.length) jawab(antrianBaris.shift());
-  else if (masukanTutup) process.exit(0);
-  else antrianPenanya.push(jawab);
-});
+const tanya = (q) => {
+  if (tuiApp) {
+    return tuiApp.tanya(q).then((v) => (v == null ? '' : v));
+  }
+  return new Promise((res) => {
+    process.stdout.write(q);
+    promptAktif = true;
+    const jawab = (line) => { promptAktif = false; res(line); };
+    if (antrianBaris.length) jawab(antrianBaris.shift());
+    else if (masukanTutup) process.exit(0);
+    else antrianPenanya.push(jawab);
+  });
+};
 
 const SESSIONS_DIR = path.join(os.homedir(), 'wa-sesi-pribadi');
 if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true });
@@ -120,7 +129,26 @@ let serverDashboard = null;
 // alur tautan (pilih metode + buat soket), bukan menunda ke menu tanpa WA.
 let paksaHubungkan = false;
 
-pasangRl();
+function initTuiAplikasi() {
+  if (!bisaPakaiTuiAplikasi()) {
+    pasangRl();
+    return;
+  }
+  tuiApp = pasangTuiAplikasi({
+    header: () => headerTuiAplikasi(),
+    onCtrlC: () => {
+      // Di mode J.A.R.V.I.S: Ctrl+C membatalkan konfirmasi / membersihkan
+      // input lebih dulu, persis seperti TUI J.A.R.V.I.S mandiri.
+      if (modeAplikasi === 'jarvis' && tuiApp) {
+        if (jarvisKonfirmasiAktif && tuiApp.batalkanPrompt('')) return;
+        if (tuiApp.kosongkanBuffer()) return;
+      }
+      tutupBersih('SIGINT');
+    },
+    onEOF: () => { tutupBersih('EOF'); }
+  });
+}
+initTuiAplikasi();
 
 // Ctrl+C pertama saat spam berjalan = hentikan spam saja; tanpa spam = keluar bersih.
 async function tutupBersih(sinyal) {
@@ -132,6 +160,11 @@ async function tutupBersih(sinyal) {
   }
   if (sedangKeluar) return;
   sedangKeluar = true;
+  if (tuiApp) {
+    const app = tuiApp;
+    tuiApp = null;
+    try { app.tutup(); } catch (_) {}
+  }
   if (typeof pemulihTui === 'function') {
     const pulihkan = pemulihTui;
     pemulihTui = null;
@@ -431,9 +464,119 @@ function statusTuiJarvis() {
   };
 }
 
+function headerTuiAplikasi() {
+  const st = statusTuiJarvis();
+  if (modeAplikasi === 'jarvis') {
+    return {
+      judulKiri: ' 🤖 J.A.R.V.I.S · AGEN AI LOKAL ',
+      judulKanan: ' WA BOT TERMINAL v' + VERSI_BOT + ' ',
+      koneksi: st.koneksi,
+      akun: st.akun,
+      mesin: st.mesin,
+      tool: st.tool,
+      mode: 'Mode J.A.R.V.I.S',
+      versi: VERSI_BOT
+    };
+  }
+  return {
+    judulKiri: ' 🤖 WA BOT TERMINAL · ALL-IN-ONE ',
+    judulKanan: ' v' + VERSI_BOT + ' ',
+    koneksi: st.koneksi,
+    akun: st.akun,
+    mode: 'Menu Utama',
+    tool: st.tool,
+    versi: VERSI_BOT
+  };
+}
+
+// Mode J.A.R.V.I.S saat aplikasi sudah berada di layar penuh: berbagi bingkai,
+// status bar, gulir transkrip, dan input dengan menu utama (tanpa masuk/keluar
+// buffer layar alternatif kedua).
+async function jalankanJarvisTuiAplikasi() {
+  const riwayatLlm = [];
+  const riwayatInput = [];
+  modeAplikasi = 'jarvis';
+  tuiApp.bersihkan();
+  tuiApp.tambahEntri('assistant', teksEntriAwal());
+  try {
+    for (;;) {
+      if (!tuiApp || !tuiApp.aktif) break;
+      const baris = await tuiApp.tanya('JARVIS ❯ ', { catat: false, riwayat: riwayatInput });
+      if (baris == null || !tuiApp || !tuiApp.aktif) break;
+      const cmd = uraikanPerintahTui(baris);
+      if (cmd.aksi === 'kosong') continue;
+      if (cmd.aksi === 'keluar') break;
+      if (cmd.aksi === 'bersih') {
+        tuiApp.bersihkan();
+        continue;
+      }
+      if (cmd.aksi === 'riwayat') {
+        tuiApp.tambahEntri('sistem', riwayatInput.length
+          ? '🕘 Riwayat input:\n' + riwayatInput.map((x, i) => (i + 1) + '. ' + x).join('\n')
+          : '🕘 Riwayat input masih kosong.');
+        continue;
+      }
+      if (cmd.aksi === 'bantuan') {
+        tuiApp.tambahEntri('assistant', teksBantuanTui());
+        continue;
+      }
+      if (cmd.aksi === 'pesan') {
+        tuiApp.tambahEntri('sistem', cmd.teks);
+        continue;
+      }
+
+      tuiApp.tambahEntri('user', cmd.tampilan || String(baris).trim());
+      tuiApp.setSibuk(true, 'J.A.R.V.I.S sedang memproses…');
+      let hasil = null;
+      try {
+        const konfirmasi = async (deskripsi) => {
+          if (!tuiApp || !tuiApp.aktif) return false;
+          tuiApp.tambahEntri('assistant', '⚠️ Aksi butuh konfirmasi:\n' + deskripsi);
+          jarvisKonfirmasiAktif = true;
+          let jawab = null;
+          try {
+            jawab = await tuiApp.tanya('Lanjutkan? [y/N] ❯ ', { riwayat: false });
+          } finally {
+            jarvisKonfirmasiAktif = false;
+          }
+          const setuju = jawab != null && /^(y|ya|yes)$/i.test(String(jawab).trim());
+          if (tuiApp && tuiApp.aktif) {
+            tuiApp.tambahEntri('sistem', setuju ? '✔ Disetujui — menjalankan aksi…' : '✖ Dibatalkan oleh pengguna.');
+          }
+          return setuju;
+        };
+        const ctx = Object.assign({}, konteksTerminalAgen(), { konfirmasi });
+        const opsiAgen = Object.assign({ riwayat: riwayatLlm.slice(), log: () => {} }, cmd.opsi || {});
+        hasil = await prosesAgenCerdas(cmd.teks, ctx, opsiAgen);
+      } catch (e) {
+        hasil = { ok: false, teks: '❌ Terjadi kesalahan: ' + (e && e.message ? e.message : String(e)) };
+      }
+      if (!tuiApp || !tuiApp.aktif) break;
+      tuiApp.setSibuk(false);
+      const teksHasil = hasil && typeof hasil === 'object' && hasil.teks
+        ? String(hasil.teks)
+        : (hasil && typeof hasil === 'object' ? '✅ Selesai.' : String(hasil || '✅ Selesai.'));
+      const jenisHasil = hasil && typeof hasil === 'object' && hasil.ok === false && !hasil.teks ? 'error' : 'assistant';
+      tuiApp.tambahEntri(jenisHasil, teksHasil);
+      if (hasil && typeof hasil === 'object' && hasil.teks && !hasil.tertunda) {
+        riwayatLlm.push({ role: 'user', content: cmd.teks }, { role: 'assistant', content: teksHasil.slice(0, 1500) });
+        if (riwayatLlm.length > 8) riwayatLlm.splice(0, riwayatLlm.length - 8);
+      }
+    }
+  } finally {
+    modeAplikasi = 'menu';
+    if (tuiApp) {
+      tuiApp.setSibuk(false);
+      tuiApp.bersihkan();
+    }
+  }
+}
+
 async function menuOpsi4Jarvis() {
-  // Menu [4] langsung membuka TUI layar penuh J.A.R.V.I.S (ala OpenJarvis).
-  const interaktif = Boolean(process.stdin.isTTY && process.stdout.isTTY && typeof process.stdin.setRawMode === 'function');
+  // Di layar penuh aplikasi: J.A.R.V.I.S menjadi mode di dalam bingkai yang sama.
+  if (tuiApp) return jalankanJarvisTuiAplikasi();
+  // Fallback (non-TTY atau WA_TUI=0): TUI J.A.R.V.I.S mandiri / mode baris.
+  const interaktif = bisaPakaiTuiAplikasi();
   promptAktif = false;
   antrianLogPrompt.flush();
   tuiAktif = interaktif;
@@ -949,6 +1092,10 @@ async function loopMenu() {
   while (menuSudahJalan) {
     cetakHeader();
     const pilihan = (await tanya('Pilih menu [0-13]: ')).trim();
+    const perluSibuk = Boolean(tuiApp) &&
+      ['1', '2', '3', '5', '6', '8', '9', '10', '11', '12', '13'].includes(pilihan) &&
+      !(!sudahTerhubungWA(statusBot) && ['1', '3', '5'].includes(pilihan));
+    if (perluSibuk) tuiApp.setSibuk(true, 'Menjalankan menu [' + pilihan + ']…');
     try {
     if (!sudahTerhubungWA(statusBot) && (pilihan === '1' || pilihan === '3' || pilihan === '5')) {
       // Belum terhubung: opsi WA disembunyikan dari header — bila tetap
@@ -975,6 +1122,10 @@ async function loopMenu() {
     else if (pilihan === '0') await tutupBersih('menu keluar');
     } catch (e) {
       console.log('❌ Menu gagal dijalankan:', e.message);
+    } finally {
+      if (perluSibuk && tuiApp) {
+        try { tuiApp.setSibuk(false); } catch (_) {}
+      }
     }
 }
 }
