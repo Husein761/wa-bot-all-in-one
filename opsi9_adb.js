@@ -115,7 +115,7 @@ async function pushFile(serial, pathLokal, tujuanRemote) {
 }
 
 async function pullFile(serial, pathRemote, tujuanLokal) {
-  const out = await adbDiag(serial, ['pull', pathRemote, pathLokal], { timeout: 300000 });
+  const out = await adbDiag(serial, ['pull', pathRemote, tujuanLokal], { timeout: 300000 });
   return String(out).trim();
 }
 

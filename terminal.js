@@ -124,6 +124,9 @@ let sudahBackupOtomatis = false;
 let sudahPasangTimerExpired = false;
 let sudahPasangMonitor = false;
 let qrTerbaru = null;
+let kodePairingTerbaru = null;
+let generasiMenu = 0;
+let aksiAkunDashboardBerjalan = false;
 let serverDashboard = null;
 // Dipasang menu [6] "Hubungkan perangkat" agar start() langsung menjalankan
 // alur tautan (pilih metode + buat soket), bukan menunda ke menu tanpa WA.
@@ -857,10 +860,28 @@ async function menuOpsi10Video() {
   }
 }
 
+// Batalkan prompt menu yang sedang menunggu (dipakai saat aksi akun dari
+// dashboard mengambil alih sesi) agar loop menu lama langsung berhenti.
+function batalkanPromptAktif() {
+  if (tuiApp) {
+    try { return tuiApp.batalkanPrompt(''); } catch (_) { return false; }
+  }
+  if (antrianPenanya.length) {
+    const jawab = antrianPenanya.shift();
+    promptAktif = false;
+    try { jawab(''); } catch (_) {}
+    return true;
+  }
+  return false;
+}
+
 // Tutup soket & reset state login agar start() berikutnya yang mengambil alih.
 function resetKeLoginBaru() {
   sedangGantiAkun = true;
   generasiSoket++;
+  generasiMenu++;
+  qrTerbaru = null;
+  kodePairingTerbaru = null;
   menuSudahJalan = false;
   metodeLogin = null;
   nomorPairing = null;
@@ -868,6 +889,11 @@ function resetKeLoginBaru() {
   apiConfig = null;
   percobaanSambung = 0;
   statusBot = 'Menghubungkan...';
+  if (adaSpamAktif()) {
+    const n = hentikanSemuaSpam();
+    if (n) console.log('🛑 Spam dihentikan (' + n + ' target) karena sesi akun direset.');
+  }
+  batalkanPromptAktif();
   if (timerSambungUlang) { clearTimeout(timerSambungUlang); timerSambungUlang = null; }
   if (sock) {
     try { sock.end(undefined); } catch (_) {}
@@ -994,12 +1020,148 @@ async function menuOpsi11Backup() {
   }
 }
 
+function daftarAkunDashboard() {
+  const daftar = daftarAkunSesi(SESSIONS_DIR).map((nama) => {
+    let login = false;
+    try {
+      const creds = JSON.parse(fs.readFileSync(path.join(SESSIONS_DIR, nama, 'creds.json'), 'utf8'));
+      login = sesiSudahLogin(creds);
+    } catch (_) {}
+    return { nama, aktif: nama === akunAktif, login };
+  });
+  return { aktif: akunAktif, terhubung: sudahTerhubungWA(statusBot), daftar };
+}
+
+async function jalankanAksiAkunDashboard(label, fn) {
+  if (aksiAkunDashboardBerjalan) {
+    const e = new Error('Aksi akun lain masih berjalan — tunggu sebentar');
+    e.statusCode = 409;
+    throw e;
+  }
+  aksiAkunDashboardBerjalan = true;
+  try { return await fn(); }
+  finally { aksiAkunDashboardBerjalan = false; }
+}
+
+function sanitasiNamaAkunDashboard(nama) {
+  const target = String(nama || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60);
+  if (!target) throw Object.assign(new Error('Nama akun tidak valid'), { statusCode: 400 });
+  return target;
+}
+
+async function gantiAkunDashboard(nama) {
+  return jalankanAksiAkunDashboard('ganti', async () => {
+    const target = sanitasiNamaAkunDashboard(nama);
+    if (target === akunAktif && sudahTerhubungWA(statusBot)) {
+      return { pesan: 'Akun "' + target + '" sudah aktif.', akun: target };
+    }
+    console.log('\n🌐 [DASHBOARD] Beralih ke akun "' + target + '"...');
+    resetKeLoginBaru();
+    akunAktif = target;
+    metodeLogin = '1';
+    paksaHubungkan = false;
+    try {
+      await start();
+    } finally {
+      sedangGantiAkun = false;
+    }
+    return { pesan: 'Akun "' + target + '" aktif — status: ' + statusBot, akun: target };
+  });
+}
+
+async function hapusAkunDashboard(nama) {
+  return jalankanAksiAkunDashboard('hapus', async () => {
+    const target = sanitasiNamaAkunDashboard(nama);
+    const daftar = daftarAkunSesi(SESSIONS_DIR);
+    if (!daftar.includes(target)) throw Object.assign(new Error('Akun "' + target + '" tidak ditemukan'), { statusCode: 404 });
+    const aktif = target === akunAktif;
+    if (aktif) {
+      const sisa = daftar.filter((n) => n !== target);
+      const berikut = sisa[0] || 'akun_utama';
+      resetKeLoginBaru();
+      hapusAkunSesi(SESSIONS_DIR, target);
+      akunAktif = berikut;
+      metodeLogin = '1';
+      paksaHubungkan = false;
+      try {
+        await start();
+      } finally {
+        sedangGantiAkun = false;
+      }
+      return { pesan: 'Akun aktif "' + target + '" dihapus. Sekarang aktif "' + berikut + '" — pindai QR bila perlu.', akun: berikut };
+    }
+    hapusAkunSesi(SESSIONS_DIR, target);
+    return { pesan: 'Akun "' + target + '" dihapus permanen.', akun: akunAktif };
+  });
+}
+
+async function hubungkanAkunDashboard(param = {}) {
+  return jalankanAksiAkunDashboard('hubungkan', async () => {
+    const metode = String(param.metode || 'qr').toLowerCase();
+    if (!akunAktif) akunAktif = 'akun_utama';
+    if (metode === 'cloud') {
+      resetKeLoginBaru();
+      const sessionPath = path.join(SESSIONS_DIR, akunAktif);
+      fs.mkdirSync(sessionPath, { recursive: true });
+      apiConfig = { phoneId: String(param.phoneId || ''), token: String(param.token || '') };
+      const cfgPath = path.join(sessionPath, 'api_config.json');
+      fs.writeFileSync(cfgPath, JSON.stringify(apiConfig, null, 2), { mode: 0o600 });
+      try { fs.chmodSync(cfgPath, 0o600); } catch (_) {}
+      statusBot = 'ONLINE (WhatsApp Cloud API) ✅';
+      try {
+        await start();
+      } finally {
+        sedangGantiAkun = false;
+      }
+      return { pesan: 'Kredensial Cloud API tersimpan (mode privat 0600). Status: ' + statusBot, metode };
+    }
+    resetKeLoginBaru();
+    // Akun ini mungkin sebelumnya tersimpan dalam mode Cloud API; memilih
+    // QR/Pairing harus benar-benar berpindah metode, bukan memuat ulang
+    // api_config.json lama di start().
+    const cfgLama = path.join(SESSIONS_DIR, akunAktif, 'api_config.json');
+    if (fs.existsSync(cfgLama)) {
+      try {
+        fs.unlinkSync(cfgLama);
+        console.log('ℹ️ [DASHBOARD] Kredensial Cloud API lama akun "' + akunAktif + '" dihapus karena beralih ke ' + (metode === 'pairing' ? 'Pairing' : 'QR') + '.');
+      } catch (e) {
+        throw Object.assign(new Error('Gagal menghapus kredensial Cloud API lama: ' + e.message), { statusCode: 500 });
+      }
+    }
+    metodeLogin = metode === 'pairing' ? '2' : '1';
+    nomorPairing = metode === 'pairing' ? String(param.nomor || '') : null;
+    sudahMintaKode = false;
+    paksaHubungkan = false;
+    try {
+      await start();
+    } finally {
+      sedangGantiAkun = false;
+    }
+    return {
+      pesan: metode === 'pairing'
+        ? 'Menunggu kode pairing untuk nomor ' + nomorPairing + ' — kode akan tampil di panel QR/Status.'
+        : 'Menunggu scan QR — QR login akan tampil di panel QR Login.',
+      metode
+    };
+  });
+}
+
 function opsiDashboard() {
   return {
-    getState: () => ({ akun: akunAktif, status: statusBot, qr: qrTerbaru }),
+    getState: () => ({ akun: akunAktif, status: statusBot, qr: qrTerbaru, kodePairing: kodePairingTerbaru }),
     getSock: () => sock,
     log: console.log,
     buatBackup: () => buatBackup({ dirSesi: SESSIONS_DIR }),
+    konteksJarvis: () => konteksTerminalAgen(),
+    daftarAkun: () => daftarAkunDashboard(),
+    gantiAkun: (nama) => gantiAkunDashboard(nama),
+    tambahAkun: (nama) => gantiAkunDashboard(nama),
+    hapusAkun: (nama) => hapusAkunDashboard(nama),
+    hubungkanAkun: (param) => hubungkanAkunDashboard(param),
+    matikanDashboard: () => {
+      if (!serverDashboard) return;
+      try { serverDashboard.close(); serverDashboard = null; console.log('🛑 Web dashboard dimatikan dari browser.'); } catch (_) {}
+    },
     kirimPesan: async ({ target, pesan, jumlah, log }) => {
       if (apiConfig) {
         let sukses = 0;
@@ -1029,7 +1191,7 @@ async function menuOpsi12Dashboard() {
     const hasil = await buatServerDashboard(opsiDashboard());
     serverDashboard = hasil.server;
     console.log('🌐 Dashboard: ' + hasil.url + ' (bind ' + hasil.host + ':' + hasil.port + ')');
-    console.log('   Kelola dari browser: statistik, QR login, kirim pesan, semua pengaturan grup, broadcast + jadwal, backup.');
+    console.log('   Kelola dari browser: statistik, QR login, kirim pesan, pengaturan grup, broadcast + jadwal, backup, J.A.R.V.I.S, spam, akun, tools bonus, ADB, video lirik, OSINT.');
     // Bind terbuka tanpa token kini ditolak buatServerDashboard saat menyala.
   } catch (e) {
     console.log('❌ Gagal menyalakan dashboard: ' + e.message + ' (port sudah dipakai?)');
@@ -1089,7 +1251,8 @@ async function menuOpsi13Osint() {
 async function loopMenu() {
   if (menuSudahJalan) return;
   menuSudahJalan = true;
-  while (menuSudahJalan) {
+  const genMenu = ++generasiMenu;
+  while (menuSudahJalan && genMenu === generasiMenu) {
     cetakHeader();
     const pilihan = (await tanya('Pilih menu [0-13]: ')).trim();
     const perluSibuk = Boolean(tuiApp) &&
@@ -1293,6 +1456,7 @@ setTimeout(async () => {
 try {
 const code = await soketIni.requestPairingCode(nomorPairing);
 const formatted = code?.match(/.{1,4}/g)?.join('-') || code;
+kodePairingTerbaru = formatted || null;
 console.log('\n====================================================');
 console.log(' 🔑 KODE PAIRING (' + akunAktif + ') : ' + formatted);
 console.log('====================================================\n');
@@ -1306,6 +1470,7 @@ sudahMintaKode = false;
 if (connection === 'close') {
 if (gen !== generasiSoket || sedangGantiAkun) return;
 sudahMintaKode = false;
+kodePairingTerbaru = null;
 if (lastDisconnect?.error?.output?.statusCode === DisconnectReason.loggedOut) {
 statusBot = 'SESI BERAKHIR (logout) — pilih [6] Ganti/Tambah Akun untuk login ulang';
 console.log('\n⚠️ Sesi akun [' + akunAktif + '] sudah logout dari WhatsApp. Pilih menu [6] untuk menghubungkan lagi — sementara itu hanya opsi tanpa WA yang tampil. (Folder sesi tidak dihapus otomatis.)');
@@ -1328,6 +1493,7 @@ start().catch((e) => console.log('❌ Gagal menyambung ulang:', e.message));
 if (timerSambungUlang) { clearTimeout(timerSambungUlang); timerSambungUlang = null; }
 percobaanSambung = 0;
 qrTerbaru = null;
+kodePairingTerbaru = null;
 const sebelumnyaOnline = sudahTerhubungWA(statusBot);
 statusBot = 'ONLINE ✅';
 if (perluLoginBaru) {

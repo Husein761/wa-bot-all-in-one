@@ -1,12 +1,27 @@
 const http = require('http');
+const { execFile } = require('child_process');
+const fs = require('fs');
+const path = require('path');
 const QRCode = require('qrcode');
 const os = require('os');
 const crypto = require('crypto');
 const { loadG, updG, botAdalahAdmin, DEFAULT_BADWORDS } = require('./opsi3_grup');
-const { ambilStatistik, jidDariTarget, tanggalYmdValid } = require('./util');
+const { ambilStatistik, jidDariTarget, tanggalYmdValid, daftarAkunSesi, sesiSudahLogin, jalankanBinary } = require('./util');
 const { jadwalBroadcast, kirimBroadcast, tambahJadwal, hapusJadwal, validasiJam, pastikanTimerJadwal, broadcastSedangBerjalan } = require('./opsi16_broadcast');
 const { kirimPesanAman } = require('./opsi1_pesan');
 const { buatBackup } = require('./opsi11_backup');
+const { kirimSpam, hentikanSemuaSpam, adaSpamAktif } = require('./opsi5_spam');
+const { getWaktu, getPublicIP, getWikipedia, getCuaca, hitungMatematika, getJoke, encodeBase64, decodeBase64, konversiSatuan, translateText, getFakta, getQuote, getIpInfo } = require('./opsi4_jarvis');
+const { cekAdb, daftarPerangkat, serialValid, namaPaketValid, ambilInfoPerangkat, screenshot, installApk, pushFile, pullFile, shellPerangkat, rebootPerangkat, uninstallPaket } = require('./opsi9_adb');
+const { cekFFmpegVideo, cekWhisper, buatVideoLirik, durasiAudioFile, transkripOtomatis, uraiLrc, uraiSrt, bagiWaktuRata, slugJudul, infoAntreanRender } = require('./opsi10_video');
+const { cekFFmpeg, webpDariFoto, webpDanAudioDariVideo } = require('./opsi2_stiker');
+const { cekYtDlp } = require('./opsi12_downloader');
+const { aiTerkonfigurasi } = require('./opsi13_ai');
+const { cekUserScanner, jalankanScanOsint, formatHasilOsint, validasiUsername, validasiEmail, TEKS_TANPA_SCANNER } = require('./opsi20_osint');
+const { prosesAgenCerdas, modelOllama, jalankanRencana } = require('./jarvis_agent');
+const {
+  buatPengelolaUpload, buatPengelolaJob, namaBerkasAman
+} = require('./dashboard_fitur');
 
 const FIELD_BOOLEAN_GRUP = [
   'is_allowed', 'ai_auto', 'auto_approve', 'anti_delete',
@@ -385,6 +400,27 @@ button:disabled{opacity:.55;cursor:progress;transform:none}
 :root[data-theme="light"] summary:hover,:root[data-theme="light"] .footer a{color:var(--accent)}
 :root[data-theme="light"] .toast{background:#fff}
 @media(max-width:560px){.toolbar input[type="search"]{width:100%}.aksi-cepat button{width:100%}}
+.quicknav{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 22px;padding:10px 12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);position:sticky;top:8px;z-index:20;box-shadow:0 4px 16px rgba(0,0,0,.12)}
+.quicknav a{font-size:12px;padding:6px 11px;border-radius:999px;background:var(--surface2);border:1px solid var(--line2);color:var(--muted2);font-weight:600}
+.quicknav a:hover{text-decoration:none;border-color:var(--accent);color:var(--text)}
+.chat-log{height:280px;overflow:auto;background:#0f1a20;border:1px solid #22313a;border-radius:10px;padding:12px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px}
+.chat-msg{padding:8px 10px;border-radius:10px;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.5}
+.chat-msg.user{background:#18352c;border:1px solid #255243;color:#dff5e8;align-self:flex-end;max-width:88%}
+.chat-msg.bot{background:#14222b;border:1px solid #243842;color:#cfe3d8;align-self:flex-start;max-width:92%}
+.chat-msg.sistem{background:transparent;border:1px dashed #31424d;color:var(--muted);align-self:center;font-size:12px}
+.progres{height:8px;background:#0f1a20;border:1px solid #22313a;border-radius:999px;overflow:hidden;margin-top:8px}
+.progres > span{display:block;height:100%;width:0;background:var(--accent2);transition:width .15s ease}
+.baris-aksi{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.fitur-grid{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.fitur-grid .badge{padding:7px 12px;font-size:12px}
+.akun-nama{flex:1;min-width:120px;font-weight:600;word-break:break-word}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.5px}
+.log-job{margin-top:8px;font-size:12px;white-space:pre-wrap;color:var(--muted2);max-height:180px;overflow:auto}
+:root[data-theme="light"] .chat-log{background:#f5f8f9;border-color:var(--line)}
+:root[data-theme="light"] .chat-msg.user{background:#e6f4ee;border-color:#b8dfcc;color:#0b3d2e}
+:root[data-theme="light"] .chat-msg.bot{background:#fff;border-color:var(--line);color:var(--text)}
+:root[data-theme="light"] .progres{background:#fff;border-color:var(--line)}
+@media(max-width:560px){.quicknav{position:static}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 </style></head>
 <body>
@@ -395,7 +431,7 @@ button:disabled{opacity:.55;cursor:progress;transform:none}
       <div class="brand-icon">🤖</div>
       <div>
         <h1>WA Bot Terminal</h1>
-        <p>Dashboard kontrol bot — kelola pesan, grup, broadcast, dan backup dari browser.</p>
+        <p>Dashboard kontrol bot — semua fitur terminal kini bisa dipakai dari browser, termasuk unggah berkas.</p>
       </div>
     </div>
     <div class="topbar-actions">
@@ -415,7 +451,22 @@ button:disabled{opacity:.55;cursor:progress;transform:none}
     <div class="status-item"><span>Loadavg:</span> <b>${os.loadavg()[0].toFixed(2)}</b></div>
   </div>
 
-  <div class="section">
+  <nav class="quicknav" id="quicknav" aria-label="Navigasi cepat fitur dashboard">
+    <a href="#statistik">📊 Statistik</a>
+    <a href="#qr">📱 QR</a>
+    <a href="#akun">👥 Akun</a>
+    <a href="#aksi">⚡ Aksi</a>
+    <a href="#spam">🚀 Spam</a>
+    <a href="#jarvis">🤖 J.A.R.V.I.S</a>
+    <a href="#bonus">🧰 Bonus</a>
+    <a href="#adb">📲 ADB</a>
+    <a href="#video">🎬 Video Lirik</a>
+    <a href="#osint">🔎 OSINT</a>
+    <a href="#fitur">⚙️ Status Fitur</a>
+    <a href="#grup">👥 Grup</a>
+  </nav>
+
+  <div class="section" id="statistik">
     <div class="section-head">
       <h2><span class="sec-icon">📊</span> Statistik sejak start</h2>
       <p class="sub" id="ringkasMeta">Ringkasan aktivitas bot pada proses yang sedang berjalan.</p>
@@ -423,7 +474,7 @@ button:disabled{opacity:.55;cursor:progress;transform:none}
     <div class="grid-stats" id="gridStatistik">${statistikHtml || '<div class="kartu"><div class="kartu-val">-</div><div class="kartu-label">Belum ada data</div></div>'}</div>
   </div>
 
-  <div class="section">
+  <div class="section" id="qr">
     <div class="section-head">
       <h2><span class="sec-icon">📱</span> QR Login Terakhir</h2>
       <p class="sub">Scan dari WhatsApp → Perangkat Tertaut bila bot meminta login baru.</p>
@@ -431,11 +482,12 @@ button:disabled{opacity:.55;cursor:progress;transform:none}
     <div class="panelbox">
       <div class="qr-wrap" id="qrBox"${state.qrDataUrl ? '' : ' hidden'}><img id="qrImg" src="${state.qrDataUrl}" alt="QR login WhatsApp" width="220"></div>
       <div class="callout" id="qrKosong"${state.qrDataUrl ? ' hidden' : ''}>Belum ada QR aktif — bot sudah login, atau belum meminta tautan baru.</div>
-      <p class="note">QR diperbarui otomatis tiap 30 detik selama halaman ini terbuka.</p>
+      <div class="callout" id="pairingBox"${state.kodePairing ? '' : ' hidden'} style="margin-top:10px">🔑 Kode pairing: <b class="mono" id="kodePairing">${escHtml(state.kodePairing || '-')}</b></div>
+      <p class="note">QR dan kode pairing diperbarui otomatis tiap 30 detik selama halaman ini terbuka.</p>
     </div>
   </div>
 
-  <div class="section">
+  <div class="section" id="aksi">
     <div class="section-head">
       <h2><span class="sec-icon">⚡</span> Aksi cepat</h2>
       <p class="sub">Kirim pesan, broadcast, jadwal, dan backup dari satu tempat.</p>
@@ -478,11 +530,271 @@ button:disabled{opacity:.55;cursor:progress;transform:none}
         <p class="note">Backup berisi sesi login + konfigurasi (.zip berisi kredensial — jangan dibagikan). Hasil disimpan di folder <code>backup/</code>.</p>
         <button type="button" id="btnBackup" class="btn-secondary">Buat Backup Sekarang</button>
         <div class="hasil" role="status" aria-live="polite" id="hasilBackup"></div>
+        <div class="baris-aksi" id="tautanBackup"></div>
       </div>
     </div>
   </div>
 
-  <div class="section">
+  <div class="section" id="akun">
+    <div class="section-head">
+      <h2><span class="sec-icon">👥</span> Akun WhatsApp</h2>
+      <p class="sub">Ganti, tambah, hapus, dan hubungkan perangkat (QR / Pairing / Cloud API) — setara menu terminal [6].</p>
+    </div>
+    <div class="panel-grid">
+      <div class="panelbox">
+        <h3>Daftar Akun</h3>
+        <div class="callout" id="akunTidakTersedia" hidden></div>
+        <div id="daftarAkun" class="jadwal-list"></div>
+        <div class="baris-aksi"><button type="button" class="btn-secondary" id="btnMuatAkun">↻ Muat Akun</button></div>
+        <div class="hasil" role="status" aria-live="polite" id="hasilAkun"></div>
+        <form id="formTambahAkun">
+          <label>Nama akun baru (huruf/angka/_/-)<input name="nama" required placeholder="akun_kedua" maxlength="60"></label>
+          <button type="submit">Tambah / Beralih Akun</button>
+        </form>
+      </div>
+      <div class="panelbox">
+        <h3>Hubungkan Perangkat</h3>
+        <form id="formHubungkan">
+          <label>Metode<select name="metode" id="metodeHubung">
+            <option value="qr">Scan QR Code</option>
+            <option value="pairing">Pairing Code (Nomor HP)</option>
+            <option value="cloud">WhatsApp Cloud API (Phone ID &amp; Token)</option>
+          </select></label>
+          <label id="wrapNomorPairing" hidden>Nomor WA bot (628xxx)<input name="nomor" placeholder="628123456789" inputmode="numeric"></label>
+          <label id="wrapPhoneId" hidden>Phone Number ID<input name="phoneId" placeholder="1234567890"></label>
+          <label id="wrapTokenCloud" hidden>Access Token<input name="token" type="password" autocomplete="off" placeholder="EAAG..."></label>
+          <button type="submit">Hubungkan Sekarang</button>
+        </form>
+        <p class="note">QR login tampil di panel QR Login di atas; kode pairing tampil di panel yang sama setelah diminta. Kredensial Cloud API disimpan mode 0600 dan tidak pernah ditampilkan ulang; memilih QR/Pairing akan menghapus kredensial Cloud API lama akun ini.</p>
+        <div class="hasil" role="status" aria-live="polite" id="hasilHubung"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section" id="spam">
+    <div class="section-head">
+      <h2><span class="sec-icon">🚀</span> Spam Terkontrol</h2>
+      <p class="sub">Sama seperti menu terminal [5]: delay acak anti-banned, maks 100×, wajib konfirmasi.</p>
+    </div>
+    <div class="panel-grid">
+      <div class="panelbox">
+        <h3>Mulai Spam</h3>
+        <form id="formSpam">
+          <label>Nomor Tujuan / ID Grup<input name="target" required placeholder="628123456789 atau 120207xxx@g.us"></label>
+          <label>Mode Pesan<select name="mode" id="modeSpam">
+            <option value="satu">Satu pesan sama (dukungan {halo|hai})</option>
+            <option value="daftar">Bergilir dari daftar (maks 20 baris)</option>
+          </select></label>
+          <label id="wrapPesanSatu">Isi Pesan<textarea name="pesan" rows="2" placeholder="Halo {kak|sis}..."></textarea></label>
+          <label id="wrapPesanDaftar" hidden>Daftar Pesan (satu per baris)<textarea name="pesanList" rows="4" placeholder="Pesan pertama&#10;Pesan kedua"></textarea></label>
+          <div class="field-row">
+            <label>Jumlah Kirim (1-100)<input name="jumlah" type="number" min="1" max="100" value="10"></label>
+            <label>Delay Min (dtk, 2-60)<input name="delayMin" type="number" min="2" max="60" value="3"></label>
+            <label>Delay Max (dtk, min 2-120)<input name="delayMax" type="number" min="2" max="120" value="8"></label>
+          </div>
+          <button type="submit">Mulai Spam</button>
+        </form>
+        <p class="note">Hanya untuk login QR/Pairing (bukan Cloud API). Pengiriman berjalan di latar belakang; hentikan kapan pun dari panel status.</p>
+        <div class="hasil" role="status" aria-live="polite" id="hasilSpam"></div>
+      </div>
+      <div class="panelbox">
+        <h3>Status Spam</h3>
+        <div class="hasil" id="statusSpam" role="status" aria-live="polite">Tidak ada spam aktif.</div>
+        <div class="baris-aksi"><button type="button" id="btnStopSpam" class="btn-danger">🛑 Hentikan Semua Spam</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section" id="jarvis">
+    <div class="section-head">
+      <h2><span class="sec-icon">🤖</span> J.A.R.V.I.S Agent</h2>
+      <p class="sub">Agen AI lokal yang sama dengan menu terminal [4]. Aksi berisiko meminta persetujuan sebelum dijalankan.</p>
+    </div>
+    <div class="panelbox">
+      <div id="jarvisLog" class="chat-log" role="log" aria-live="polite"></div>
+      <form id="formJarvis">
+        <label>Perintah untuk J.A.R.V.I.S<textarea name="pesan" rows="2" placeholder="diagnosa, status_bot, aktifkan antilink di grup ini, kirim pesan ke 628xxx: halo"></textarea></label>
+        <div class="baris-aksi">
+          <button type="submit">Kirim ke J.A.R.V.I.S</button>
+          <button type="button" id="btnJarvisBersih" class="btn-secondary">Bersihkan Riwayat</button>
+          <span class="muted" id="jarvisStatus"></span>
+        </div>
+      </form>
+      <div id="jarvisKonfirmasi" class="callout" hidden style="margin-top:10px">
+        <div id="jarvisKonfirmasiTeks"></div>
+        <div class="baris-aksi">
+          <button type="button" id="btnJarvisSetuju" class="btn-danger">Setujui &amp; Jalankan</button>
+          <button type="button" id="btnJarvisBatal" class="btn-secondary">Batalkan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section" id="bonus">
+    <div class="section-head">
+      <h2><span class="sec-icon">🧰</span> Tools Bonus</h2>
+      <p class="sub">Setara menu terminal [8]: waktu, ping, Base64, terjemahan, konversi, fakta, quote, info IP, plus wiki/cuaca/hitung/joke.</p>
+    </div>
+    <div class="panelbox">
+      <form id="formBonus">
+        <div class="field-row">
+          <label>Aksi<select name="aksi" id="aksiBonus">
+            <option value="waktu">Waktu Sekarang (WIB/WITA/WIT)</option>
+            <option value="ping">Ping Internet (IP publik)</option>
+            <option value="base64-encode">Base64 Encode</option>
+            <option value="base64-decode">Base64 Decode</option>
+            <option value="terjemahan">Terjemahan Teks</option>
+            <option value="konversi">Konversi Satuan / Suhu</option>
+            <option value="fakta">Fakta Acak</option>
+            <option value="quote">Quote Inspiratif</option>
+            <option value="ipinfo">Info IP (ISP/Kota/Negara)</option>
+            <option value="wiki">Wikipedia</option>
+            <option value="cuaca">Cuaca Kota</option>
+            <option value="hitung">Hitung Matematika</option>
+            <option value="joke">Joke</option>
+          </select></label>
+          <label id="wrapBonusTarget" hidden>Kode bahasa tujuan (id/en/ja/...)<input name="target" placeholder="id" maxlength="10"></label>
+        </div>
+        <label id="wrapBonusTeks" hidden>Teks / Input<textarea name="teks" rows="2" placeholder="Contoh: 10 km m atau halo dunia"></textarea></label>
+        <label id="wrapBonusIp">IP / Domain (kosong = IP server ini)<input name="ip" placeholder="8.8.8.8 atau example.com"></label>
+        <button type="submit">Jalankan</button>
+      </form>
+      <div class="hasil" role="status" aria-live="polite" id="hasilBonus"></div>
+    </div>
+  </div>
+
+  <div class="section" id="adb">
+    <div class="section-head">
+      <h2><span class="sec-icon">📲</span> ADB Console</h2>
+      <p class="sub">Setara menu terminal [9] — hanya untuk perangkat sendiri via USB/WiFi debugging. Berkas APK/file diunggah dari browser.</p>
+    </div>
+    <div class="panel-grid">
+      <div class="panelbox">
+        <h3>Status ADB &amp; Perangkat</h3>
+        <div class="fitur-grid" id="statusAdb"><span class="badge">Memuat…</span></div>
+        <div class="baris-aksi"><button type="button" class="btn-secondary" id="btnMuatAdb">↻ Muat Perangkat</button></div>
+        <div class="hasil" id="hasilStatusAdb"></div>
+      </div>
+      <div class="panelbox">
+        <h3>Perintah ADB</h3>
+        <form id="formAdb">
+          <label>Perangkat<select name="serial" id="adbSerial" required><option value="">— muat perangkat dulu —</option></select></label>
+          <label>Aksi<select name="aksi" id="adbAksi">
+            <option value="info">Info perangkat</option>
+            <option value="screenshot">Screenshot ke hasil_adb/</option>
+            <option value="install">Install APK (unggah)</option>
+            <option value="push">Push file ke perangkat (unggah)</option>
+            <option value="pull">Pull file dari perangkat</option>
+            <option value="shell">Jalankan shell</option>
+            <option value="uninstall">Uninstall paket</option>
+            <option value="reboot">Reboot perangkat</option>
+          </select></label>
+          <label id="wrapAdbFile" hidden>Berkas APK / File<input type="file" id="adbFile" name="file"></label>
+          <div class="progres" id="progresAdb" hidden><span id="progresAdbBar"></span></div>
+          <label id="wrapAdbRemote" hidden>Path di perangkat<input name="remote" placeholder="/sdcard/Download/"></label>
+          <label id="wrapAdbPaket" hidden>Nama paket aplikasi<input name="paket" placeholder="com.example.app"></label>
+          <label id="wrapAdbShell" hidden>Perintah shell (maks 500 karakter)<textarea name="cmd" rows="2" maxlength="500" placeholder="pm list packages"></textarea></label>
+          <button type="submit">Jalankan Aksi</button>
+        </form>
+        <div class="hasil" role="status" aria-live="polite" id="hasilAdb"></div>
+        <div class="baris-aksi" id="tautanAdb"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section" id="video">
+    <div class="section-head">
+      <h2><span class="sec-icon">🎬</span> Video Lirik Otomatis</h2>
+      <p class="sub">Setara menu terminal [10]: unggah audio + lirik (LRC/SRT/teks/ketik/whisper), render MP4 9:16 gaya OLED code lyric.</p>
+    </div>
+    <div class="panel-grid">
+      <div class="panelbox">
+        <h3>Status Render</h3>
+        <div class="fitur-grid" id="statusVideo"><span class="badge">Memuat…</span></div>
+        <div class="baris-aksi"><button type="button" class="btn-secondary" id="btnMuatVideo">↻ Muat Status</button></div>
+      </div>
+      <div class="panelbox">
+        <h3>Buat Video Lirik</h3>
+        <form id="formVideo">
+          <label>Berkas Audio / Video (mp3/wav/ogg/m4a/mp4…)<input type="file" id="videoAudio" name="audio" accept="audio/*,video/*" required></label>
+          <label>Judul Lagu (kosong = nama berkas)<input name="judul" id="videoJudul" maxlength="100" placeholder="Judul Lagu"></label>
+          <label>Sumber Lirik<select name="sumber" id="videoSumber">
+            <option value="lrc">File .lrc (bertimestamp)</option>
+            <option value="srt">File .srt</option>
+            <option value="teks">File teks polos</option>
+            <option value="ketik">Ketik lirik langsung</option>
+            <option value="whisper">Transkrip otomatis (whisper)</option>
+          </select></label>
+          <label id="wrapVideoLirikFile">Berkas Lirik (.lrc/.srt/.txt)<input type="file" id="videoLirik" accept=".lrc,.srt,.txt,text/plain"></label>
+          <label id="wrapVideoLirikTeks" hidden>Baris Lirik<textarea name="lirikTeks" id="videoLirikTeks" rows="4" placeholder="Baris lirik pertama&#10;Baris lirik kedua"></textarea></label>
+          <div class="field-row">
+            <label id="wrapVideoJeda" hidden>Jeda awal (detik)<input name="jeda" type="number" step="0.1" min="0" value="0"></label>
+            <label>Gaya<select name="gaya"><option value="kata">Per kata</option><option value="baris">Per baris</option></select></label>
+            <label>Ukuran<select name="ukuran">
+              <option value="1">1080x1920 30fps</option>
+              <option value="2">720x1280 30fps</option>
+              <option value="3">1080x1920 60fps</option>
+              <option value="4">2160x3840 60fps (4K)</option>
+            </select></label>
+          </div>
+          <button type="submit">Render Video Lirik</button>
+        </form>
+        <p class="note">Berkas diunggah ke folder temp dashboard dan dibersihkan otomatis setelah 24 jam. Render memakai antrean FIFO agar tidak membebani server.</p>
+        <div class="hasil" role="status" aria-live="polite" id="hasilVideo"></div>
+        <div class="progres" id="progresVideo" hidden><span id="progresVideoBar"></span></div>
+        <div class="log-job" id="logVideo"></div>
+        <div class="baris-aksi" id="tautanVideo"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section" id="osint">
+    <div class="section-head">
+      <h2><span class="sec-icon">🔎</span> OSINT Scanner</h2>
+      <p class="sub">Setara menu terminal [13]: scan username/email di 2.500+ platform via user-scanner, fallback bawaan JS ±45 platform.</p>
+    </div>
+    <div class="panel-grid">
+      <div class="panelbox">
+        <h3>Status Scanner</h3>
+        <div class="fitur-grid" id="statusOsint"><span class="badge">Memuat…</span></div>
+        <div class="baris-aksi"><button type="button" class="btn-secondary" id="btnMuatOsint">↻ Muat Status</button></div>
+      </div>
+      <div class="panelbox">
+        <h3>Mulai Scan</h3>
+        <form id="formOsint">
+          <label>Jenis<select name="jenis" id="osintJenis"><option value="username">Username</option><option value="email">Email</option></select></label>
+          <label>Target<input name="target" id="osintTarget" required placeholder="johndoe atau nama@contoh.com"></label>
+          <label>Kategori (opsional, pisah koma mis. social,dev)<input name="kategori" id="osintKategori" maxlength="120"></label>
+          <div class="baris-aksi">
+            <button type="submit">Mulai Scan</button>
+            <button type="button" class="btn-secondary" id="btnOsintModul">Daftar Modul</button>
+          </div>
+        </form>
+        <p class="note">Scan berjalan di latar belakang (bisa beberapa menit). Gunakan hanya untuk data publik dan tujuan sah.</p>
+        <div class="hasil" role="status" aria-live="polite" id="hasilOsint"></div>
+        <div class="log-job" id="logOsint"></div>
+        <div class="baris-aksi" id="tautanOsint"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section" id="fitur">
+    <div class="section-head">
+      <h2><span class="sec-icon">⚙️</span> Status Fitur &amp; Dashboard</h2>
+      <p class="sub">Status ffmpeg, yt-dlp, AI, ADB, OSINT, batas unggah, dan kontrol nyala/mati dashboard.</p>
+    </div>
+    <div class="panelbox">
+      <div class="fitur-grid" id="daftarFitur"><span class="badge">Memuat status fitur…</span></div>
+      <div class="baris-aksi">
+        <button type="button" class="btn-secondary" id="btnMuatFitur">↻ Cek Ulang Status</button>
+        <button type="button" class="btn-danger" id="btnMatikanDashboard">🛑 Matikan Dashboard</button>
+      </div>
+      <p class="note">Dashboard yang dimatikan dari browser bisa dinyalakan lagi lewat terminal menu [12] atau dengan menjalankan ulang bot (atau <code>npm run web</code> untuk mode standalone).</p>
+      <div class="hasil" role="status" aria-live="polite" id="hasilDashboard"></div>
+    </div>
+  </div>
+
+  <div class="section" id="grup">
     <div class="section-head">
       <h2><span class="sec-icon">👥</span> Grup — hanya tempat bot ADMIN (${daftarGrup.length})</h2>
       <p class="sub">Hanya grup tempat bot sudah admin yang bisa diatur. Perubahan tersimpan ke <code>groups_config.json</code> dan langsung aktif.</p>
@@ -604,6 +916,11 @@ function terapkanStatus(r) {
       if (angka) angka.textContent = r.statistik[k];
     });
   }
+  const kotakPairing = el('pairingBox'), kodePairingEl = el('kodePairing');
+  if (kotakPairing && kodePairingEl) {
+    if (r.kodePairing) { kodePairingEl.textContent = r.kodePairing; kotakPairing.hidden = false; }
+    else kotakPairing.hidden = true;
+  }
   teks('ringkasMeta', 'Grup: ' + (r.jumlahGrup || 0) + ' • Jadwal: ' + (r.jadwalBroadcast || 0) + ' • aktivitas sejak start');
   teks('lastUpdate', 'Diperbarui: ' + new Date().toLocaleTimeString('id-ID'));
 }
@@ -615,6 +932,11 @@ async function muatQr() {
     if (!kotak || !gambar || !kosong) return;
     if (r.qrDataUrl) { gambar.src = r.qrDataUrl; kotak.hidden = false; kosong.hidden = true; }
     else if (!r.adaQr) { kotak.hidden = true; kosong.hidden = false; }
+    const kotakPairing = el('pairingBox'), kodePairingEl = el('kodePairing');
+    if (kotakPairing && kodePairingEl) {
+      if (r.kodePairing) { kodePairingEl.textContent = r.kodePairing; kotakPairing.hidden = false; }
+      else kotakPairing.hidden = true;
+    }
   } catch (_) {}
 }
 function renderJadwal(daftar) {
@@ -700,7 +1022,13 @@ const btnBackup = el('btnBackup');
 if (btnBackup) btnBackup.addEventListener('click', async function() {
   await sibuk(btnBackup, async function() {
     isi('hasilBackup', 'Membuat backup…');
-    try { const r = await api('/api/backup', {}); isi('hasilBackup', 'Backup selesai: ' + r.filePath + ' (' + r.jumlahBerkas + ' berkas)'); toast('Backup dibuat: ' + r.filePath); }
+    try {
+      pasangTautanUnduh('tautanBackup', null);
+      const r = await api('/api/backup', {});
+      isi('hasilBackup', 'Backup selesai: ' + r.filePath + ' (' + r.jumlahBerkas + ' berkas)');
+      if (r.downloadUrl) pasangTautanUnduh('tautanBackup', r.downloadUrl, '⬇️ Unduh Backup (.zip)');
+      toast('Backup dibuat: ' + r.filePath);
+    }
     catch (err) { isi('hasilBackup', 'Gagal: ' + err.message, true); toast('Gagal backup: ' + err.message, true); }
   });
 });
@@ -809,7 +1137,7 @@ if (btnTutupSemua) btnTutupSemua.addEventListener('click', function() { document
 
 const btnRefresh = el('btnRefresh');
 if (btnRefresh) btnRefresh.addEventListener('click', async function() {
-  await sibuk(btnRefresh, async function() { await Promise.all([muatStatus(), muatQr(), muatJadwal()]); toast('Data disegarkan'); });
+  await sibuk(btnRefresh, async function() { await Promise.all([muatStatus(), muatQr(), muatJadwal(), muatSemuaPanelBaru()]); toast('Data disegarkan'); });
 });
 const btnTema = el('btnTema');
 function pasangTema(t) {
@@ -824,9 +1152,684 @@ if (btnTema) btnTema.addEventListener('click', function() {
   pasangTema(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
 });
 
-muatStatus(); muatQr(); muatJadwal();
+
+// ---------- Utilitas UI tambahan ----------
+function buatNode(tag, kelas, teksIsi) {
+  const n = document.createElement(tag);
+  if (kelas) n.className = kelas;
+  if (teksIsi !== undefined && teksIsi !== null) n.textContent = String(teksIsi);
+  return n;
+}
+function kosongkanNode(n) { if (!n) return; while (n.firstChild) n.removeChild(n.firstChild); }
+function pasangTautanUnduh(wadahId, url, label) {
+  const wadah = el(wadahId); if (!wadah) return;
+  kosongkanNode(wadah);
+  if (!url) return;
+  const a = document.createElement('a');
+  a.className = 'btn-ghost kecil';
+  a.href = url;
+  a.textContent = label || '⬇️ Unduh hasil';
+  wadah.appendChild(a);
+}
+function setProgres(wadahId, barId, persen) {
+  const w = el(wadahId), b = el(barId);
+  if (!w || !b) return;
+  if (persen === null || persen === undefined) { w.hidden = true; b.style.width = '0%'; return; }
+  w.hidden = false;
+  b.style.width = Math.max(0, Math.min(100, persen)) + '%';
+}
+function unggahBerkas(file, jenis, onProgres) {
+  return new Promise(function(resolve, reject) {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/upload?token=' + encodeURIComponent(TOKEN) + '&jenis=' + encodeURIComponent(jenis) + '&nama=' + encodeURIComponent(file.name || 'berkas'));
+    xhr.setRequestHeader('x-dashboard-token', TOKEN);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = function(e) { if (e.lengthComputable && typeof onProgres === 'function') onProgres(Math.round((e.loaded / e.total) * 100)); };
+    xhr.onload = function() {
+      let j;
+      try { j = JSON.parse(xhr.responseText); } catch (_) { j = { pesan: xhr.responseText }; }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(j);
+      else reject(new Error(j.pesan || ('HTTP ' + xhr.status)));
+    };
+    xhr.onerror = function() { reject(new Error('Gagal mengunggah berkas (jaringan)')); };
+    xhr.send(file);
+  });
+}
+async function pantauJob(jobId, opsi) {
+  const statusId = opsi.statusId, logId = opsi.logId;
+  for (;;) {
+    let j;
+    try { j = await apiGet('/api/job?id=' + encodeURIComponent(jobId)); }
+    catch (err) { isi(statusId, 'Gagal memantau job: ' + err.message, true); return; }
+    const logEl = logId ? el(logId) : null;
+    if (logEl && Array.isArray(j.log) && j.log.length) logEl.textContent = j.log.join('\\n');
+    if (j.status === 'selesai') {
+      if (typeof opsi.onSelesai === 'function') opsi.onSelesai(j.hasil || {});
+      return;
+    }
+    if (j.status === 'gagal') {
+      isi(statusId, 'Gagal: ' + (j.error || 'error tidak diketahui'), true);
+      return;
+    }
+    isi(statusId, '⏳ Status: ' + (j.status || 'jalan') + (j.langkah ? ' — ' + j.langkah : '') + ' (ID ' + j.id + ')');
+    await new Promise(function(r) { setTimeout(r, 2000); });
+  }
+}
+
+// ---------- Status fitur ----------
+async function muatFitur() {
+  const wadah = el('daftarFitur'); if (!wadah) return;
+  try {
+    const r = await apiGet('/api/fitur/status');
+    kosongkanNode(wadah);
+    const tambah = function(label, ok) { wadah.appendChild(buatNode('span', 'badge' + (ok ? ' on' : ''), label)); };
+    tambah('Stiker ffmpeg/libwebp: ' + (r.ffmpegStiker ? '✅ ada' : '❌ tidak ada'), r.ffmpegStiker);
+    tambah('Video ffmpeg/x264: ' + (r.ffmpegVideo ? '✅ ada' : '❌ tidak ada'), r.ffmpegVideo);
+    tambah('Whisper: ' + (r.whisper ? '✅ ada' : '❌ tidak ada'), r.whisper);
+    tambah('yt-dlp: ' + (r.ytdlp ? '✅ ada' : '❌ tidak ada'), r.ytdlp);
+    const ai = r.ai || {};
+    const aiOk = Boolean(ai.gemini || ai.openai);
+    const aiNama = [ai.gemini ? 'Gemini' : '', ai.openai ? 'OpenAI' : ''].filter(Boolean).join(' + ');
+    tambah('AI key: ' + (aiOk ? '✅ ' + aiNama : 'belum ada key (opsional)'), aiOk);
+    tambah('ADB: ' + (r.adb && r.adb.ada ? '✅ ' + (r.adb.versi || 'ada') : '❌ tidak ditemukan'), Boolean(r.adb && r.adb.ada));
+    tambah('OSINT: ' + (r.osint && r.osint.ada ? '✅ user-scanner' : 'ℹ️ scanner bawaan JS'), Boolean(r.osint && r.osint.ada));
+    tambah('Batas unggah: ' + r.uploadMaksMb + ' MB/berkas', true);
+    tambah('Dashboard: aktif ' + r.dashboard.host + ':' + r.dashboard.port + (r.dashboard.tokenAktif ? ' (token aktif)' : ''), true);
+  } catch (err) {
+    kosongkanNode(wadah);
+    wadah.appendChild(buatNode('span', 'badge off', 'Gagal memuat status: ' + err.message));
+  }
+}
+const btnMuatFitur = el('btnMuatFitur');
+if (btnMuatFitur) btnMuatFitur.addEventListener('click', async function() {
+  await sibuk(btnMuatFitur, async function() { await muatFitur(); toast('Status fitur diperbarui'); });
+});
+const btnMatikanDashboard = el('btnMatikanDashboard');
+if (btnMatikanDashboard) btnMatikanDashboard.addEventListener('click', async function() {
+  if (!(await konfirmasi('Matikan dashboard', 'Matikan web dashboard sekarang? Halaman ini akan berhenti merespons; nyalakan lagi lewat terminal menu [12].'))) return;
+  try {
+    const r = await api('/api/dashboard/mati', {});
+    isi('hasilDashboard', r.pesan || 'Dashboard dimatikan.');
+    toast('Dashboard dimatikan');
+  } catch (err) { isi('hasilDashboard', 'Gagal: ' + err.message, true); toast('Gagal: ' + err.message, true); }
+});
+
+// ---------- Akun WhatsApp ----------
+async function muatAkun() {
+  const callout = el('akunTidakTersedia'), wadah = el('daftarAkun');
+  if (!wadah) return;
+  try {
+    const r = await apiGet('/api/akun');
+    if (!r.tersedia) {
+      if (callout) { callout.hidden = false; callout.textContent = r.pesan || 'Manajemen akun tidak tersedia.'; }
+      kosongkanNode(wadah);
+      return;
+    }
+    if (callout) callout.hidden = true;
+    kosongkanNode(wadah);
+    const daftar = Array.isArray(r.daftar) ? r.daftar : [];
+    if (!daftar.length) {
+      wadah.appendChild(buatNode('li', 'muted empty-state', 'Belum ada akun sesi tersimpan.'));
+      return;
+    }
+    daftar.forEach(function(a) {
+      const row = buatNode('div', 'jadwal-item');
+      const meta = buatNode('div', 'jadwal-meta');
+      meta.appendChild(buatNode('span', 'pill', a.aktif ? 'AKTIF' : 'akun'));
+      meta.appendChild(buatNode('span', 'badge' + (a.login ? ' on' : ''), a.login ? 'login' : 'belum login'));
+      row.appendChild(meta);
+      row.appendChild(buatNode('span', 'akun-nama', a.nama));
+      const aksi = buatNode('div', 'baris-aksi');
+      if (!a.aktif) {
+        const bGanti = buatNode('button', 'kecil btn-secondary', 'Ganti ke akun ini');
+        bGanti.type = 'button';
+        bGanti.setAttribute('data-ganti-akun', a.nama);
+        aksi.appendChild(bGanti);
+      }
+      const bHapus = buatNode('button', 'kecil btn-danger', 'Hapus');
+      bHapus.type = 'button';
+      bHapus.setAttribute('data-hapus-akun', a.nama);
+      aksi.appendChild(bHapus);
+      row.appendChild(aksi);
+      wadah.appendChild(row);
+    });
+  } catch (err) { isi('hasilAkun', 'Gagal memuat akun: ' + err.message, true); }
+}
+const btnMuatAkun = el('btnMuatAkun');
+if (btnMuatAkun) btnMuatAkun.addEventListener('click', async function() {
+  await sibuk(btnMuatAkun, async function() { await muatAkun(); });
+});
+const daftarAkunEl = el('daftarAkun');
+if (daftarAkunEl) daftarAkunEl.addEventListener('click', async function(e) {
+  const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+  if (!btn) return;
+  const namaGanti = btn.getAttribute('data-ganti-akun');
+  const namaHapus = btn.getAttribute('data-hapus-akun');
+  if (namaGanti) {
+    if (!(await konfirmasi('Ganti akun', 'Beralih ke akun "' + namaGanti + '" sekarang? Sesi WhatsApp aktif akan diganti.'))) return;
+    await sibuk(btn, async function() {
+      isi('hasilAkun', 'Beralih ke akun ' + namaGanti + '…');
+      try {
+        const r = await api('/api/akun/ganti', { nama: namaGanti });
+        isi('hasilAkun', r.pesan || 'Akun diganti.');
+        toast(r.pesan || 'Akun diganti');
+        await muatStatus(); await muatQr(); await muatAkun();
+      } catch (err) { isi('hasilAkun', 'Gagal: ' + err.message, true); toast('Gagal: ' + err.message, true); }
+    });
+    return;
+  }
+  if (namaHapus) {
+    if (!(await konfirmasi('Hapus akun permanen', 'Hapus PERMANEN akun "' + namaHapus + '"? Folder sesi akan dihapus dan tidak bisa dikembalikan.'))) return;
+    await sibuk(btn, async function() {
+      try {
+        const r = await api('/api/akun/hapus', { nama: namaHapus, konfirmasi: namaHapus });
+        isi('hasilAkun', r.pesan || 'Akun dihapus.');
+        toast(r.pesan || 'Akun dihapus');
+        await muatStatus(); await muatQr(); await muatAkun();
+      } catch (err) { isi('hasilAkun', 'Gagal: ' + err.message, true); toast('Gagal: ' + err.message, true); }
+    });
+  }
+});
+const formTambahAkun = el('formTambahAkun');
+if (formTambahAkun) formTambahAkun.addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const f = new FormData(e.target), nama = String(f.get('nama') || '').trim();
+  if (!nama) return;
+  const tombol = e.target.querySelector('button[type="submit"]');
+  await sibuk(tombol, async function() {
+    isi('hasilAkun', 'Menambah / beralih ke akun ' + nama + '…');
+    try {
+      const r = await api('/api/akun/tambah', { nama: nama });
+      isi('hasilAkun', r.pesan || 'Akun diproses.');
+      toast(r.pesan || 'Akun diproses');
+      e.target.reset();
+      await muatStatus(); await muatQr(); await muatAkun();
+      setTimeout(muatStatus, 2500); setTimeout(muatQr, 3500);
+    } catch (err) { isi('hasilAkun', 'Gagal: ' + err.message, true); toast('Gagal: ' + err.message, true); }
+  });
+});
+const metodeHubung = el('metodeHubung');
+function aturFormHubung() {
+  const m = metodeHubung ? metodeHubung.value : 'qr';
+  const wN = el('wrapNomorPairing'), wP = el('wrapPhoneId'), wT = el('wrapTokenCloud');
+  if (wN) wN.hidden = m !== 'pairing';
+  if (wP) wP.hidden = m !== 'cloud';
+  if (wT) wT.hidden = m !== 'cloud';
+}
+if (metodeHubung) { metodeHubung.addEventListener('change', aturFormHubung); aturFormHubung(); }
+const formHubungkan = el('formHubungkan');
+if (formHubungkan) formHubungkan.addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const metode = String(f.get('metode') || 'qr');
+  const payload = { metode: metode };
+  if (metode === 'pairing') payload.nomor = String(f.get('nomor') || '').trim();
+  if (metode === 'cloud') { payload.phoneId = String(f.get('phoneId') || '').trim(); payload.token = String(f.get('token') || '').trim(); }
+  if (!(await konfirmasi('Hubungkan perangkat', 'Mulai hubungkan akun aktif dengan metode ' + metode + '? Sesi yang berjalan akan diganti.'))) return;
+  const tombol = e.target.querySelector('button[type="submit"]');
+  await sibuk(tombol, async function() {
+    isi('hasilHubung', 'Menghubungkan perangkat (' + metode + ')…');
+    try {
+      const r = await api('/api/akun/hubungkan', payload);
+      isi('hasilHubung', r.pesan || 'Permintaan dijalankan.');
+      toast(r.pesan || 'Menghubungkan perangkat');
+      if (metode === 'cloud') e.target.reset();
+      aturFormHubung();
+      await muatStatus(); await muatQr();
+      setTimeout(muatStatus, 2500); setTimeout(muatQr, 3500);
+      setTimeout(muatStatus, 7000); setTimeout(muatQr, 8000);
+    } catch (err) { isi('hasilHubung', 'Gagal: ' + err.message, true); toast('Gagal: ' + err.message, true); }
+  });
+});
+
+// ---------- Spam terkontrol ----------
+const modeSpam = el('modeSpam');
+function aturModeSpam() {
+  const daftar = modeSpam && modeSpam.value === 'daftar';
+  const w1 = el('wrapPesanSatu'), w2 = el('wrapPesanDaftar');
+  if (w1) w1.hidden = daftar;
+  if (w2) w2.hidden = !daftar;
+}
+if (modeSpam) { modeSpam.addEventListener('change', aturModeSpam); aturModeSpam(); }
+async function muatSpamStatus() {
+  try {
+    const r = await apiGet('/api/spam/status');
+    const s = r.status || {};
+    if (r.aktif) {
+      const mulai = s.mulai ? Math.round((Date.now() - s.mulai) / 1000) + ' dtk' : '-';
+      isi('statusSpam', '🚀 Spam AKTIF ke ' + (s.target || '-') + ' • target ' + (s.jumlah || 0) + 'x • berjalan ' + mulai + (s.selesai ? '' : ' • terkirim sejauh ini: ' + (s.terkirim || 0)));
+    } else if (s.selesai) {
+      isi('statusSpam', (s.error ? '❌ Spam gagal: ' + s.error : '✅ Spam selesai: ' + (s.terkirim || 0) + '/' + (s.jumlah || 0) + ' ke ' + (s.target || '-')), Boolean(s.error));
+    } else {
+      isi('statusSpam', 'Tidak ada spam aktif.');
+    }
+  } catch (_) {}
+}
+const formSpam = el('formSpam');
+if (formSpam) formSpam.addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const target = String(f.get('target') || '').trim();
+  const mode = String(f.get('mode') || 'satu');
+  const pesan = String(f.get('pesan') || '').trim();
+  const pesanList = String(f.get('pesanList') || '').trim();
+  const jumlah = parseInt(f.get('jumlah'), 10) || 10;
+  const delayMin = parseInt(f.get('delayMin'), 10) || 3;
+  const delayMax = parseInt(f.get('delayMax'), 10) || 8;
+  if (!target) { isi('hasilSpam', 'Target wajib diisi.', true); return; }
+  if (mode === 'satu' && !pesan) { isi('hasilSpam', 'Isi pesan wajib diisi.', true); return; }
+  if (mode === 'daftar' && !pesanList) { isi('hasilSpam', 'Daftar pesan wajib diisi.', true); return; }
+  if (!(await konfirmasi('Mulai spam terkontrol', 'Kirim ' + jumlah + 'x ke ' + target + ' dengan delay ' + delayMin + '–' + delayMax + ' dtk? Proses berjalan di latar belakang.'))) return;
+  const tombol = e.target.querySelector('button[type="submit"]');
+  await sibuk(tombol, async function() {
+    isi('hasilSpam', 'Memulai spam…');
+    try {
+      const r = await api('/api/spam', { target: target, mode: mode, pesan: pesan, pesanList: pesanList, jumlah: jumlah, delayMin: delayMin, delayMax: delayMax, yakin: true });
+      isi('hasilSpam', r.pesan || 'Spam dimulai.');
+      toast('Spam dimulai');
+      muatSpamStatus();
+    } catch (err) { isi('hasilSpam', 'Gagal: ' + err.message, true); toast('Gagal: ' + err.message, true); }
+  });
+});
+const btnStopSpam = el('btnStopSpam');
+if (btnStopSpam) btnStopSpam.addEventListener('click', async function() {
+  await sibuk(btnStopSpam, async function() {
+    try {
+      const r = await api('/api/spam/stop', {});
+      isi('hasilSpam', r.pesan || 'Permintaan berhenti dikirim.');
+      toast(r.pesan || 'Stop spam');
+      muatSpamStatus();
+    } catch (err) { isi('hasilSpam', 'Gagal: ' + err.message, true); toast('Gagal: ' + err.message, true); }
+  });
+});
+
+// ---------- J.A.R.V.I.S ----------
+const riwayatJarvis = [];
+let jarvisTertundaId = null;
+function tambahPesanJarvis(jenis, teksIsi) {
+  const log = el('jarvisLog'); if (!log) return;
+  const n = buatNode('div', 'chat-msg ' + jenis, teksIsi);
+  log.appendChild(n);
+  log.scrollTop = log.scrollHeight;
+}
+function catatRiwayatJarvis(peran, isiPesan) {
+  riwayatJarvis.push({ role: peran, content: String(isiPesan || '').slice(0, 1500) });
+  while (riwayatJarvis.length > 8) riwayatJarvis.shift();
+}
+function tampilKonfirmasiJarvis(konf) {
+  const kotak = el('jarvisKonfirmasi'), teksKonf = el('jarvisKonfirmasiTeks');
+  if (!kotak || !teksKonf) return;
+  if (!konf) { kotak.hidden = true; jarvisTertundaId = null; return; }
+  jarvisTertundaId = konf.id;
+  const langkah = Array.isArray(konf.langkah) ? konf.langkah.map(function(l) { return '• ' + l.tool + ' ' + JSON.stringify(l.arg || {}); }).join('\\n') : '-';
+  teksKonf.textContent = '⚠️ Aksi berikut butuh persetujuan:\\n' + langkah;
+  kotak.hidden = false;
+}
+tambahPesanJarvis('bot', 'Saya J.A.R.V.I.S lokal. Contoh: "diagnosa", "status_bot", "aktifkan antilink di grup ini", "kirim pesan ke 628xxx: halo". Aksi berisiko akan meminta persetujuan.');
+const formJarvis = el('formJarvis');
+if (formJarvis) formJarvis.addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const pesan = String(f.get('pesan') || '').trim();
+  if (!pesan) return;
+  tambahPesanJarvis('user', pesan);
+  e.target.querySelector('textarea').value = '';
+  tampilKonfirmasiJarvis(null);
+  teks('jarvisStatus', 'J.A.R.V.I.S sedang memproses…');
+  const tombol = e.target.querySelector('button[type="submit"]');
+  await sibuk(tombol, async function() {
+    try {
+      const r = await api('/api/jarvis/chat', { pesan: pesan, riwayat: riwayatJarvis.slice(-8) });
+      tambahPesanJarvis('bot', r.pesan || '✅ Selesai.');
+      if (r.tertunda && r.konfirmasi) {
+        tampilKonfirmasiJarvis(r.konfirmasi);
+      } else {
+        catatRiwayatJarvis('user', pesan);
+        catatRiwayatJarvis('assistant', r.pesan || '');
+      }
+    } catch (err) {
+      tambahPesanJarvis('sistem', '❌ Gagal: ' + err.message);
+      toast('J.A.R.V.I.S gagal: ' + err.message, true);
+    } finally { teks('jarvisStatus', ''); }
+  });
+});
+async function jawabKonfirmasiJarvis(setuju) {
+  if (!jarvisTertundaId) return;
+  const id = jarvisTertundaId;
+  tampilKonfirmasiJarvis(null);
+  teks('jarvisStatus', setuju ? 'Menjalankan aksi…' : 'Membatalkan…');
+  try {
+    const r = await api('/api/jarvis/konfirmasi', { id: id, setuju: setuju });
+    tambahPesanJarvis(setuju ? 'bot' : 'sistem', r.pesan || (setuju ? '✅ Selesai.' : '⏹️ Dibatalkan.'));
+    catatRiwayatJarvis('assistant', r.pesan || '');
+    toast(setuju ? 'Aksi dijalankan' : 'Aksi dibatalkan');
+  } catch (err) {
+    tambahPesanJarvis('sistem', '❌ Gagal: ' + err.message);
+    toast('Gagal: ' + err.message, true);
+  } finally { teks('jarvisStatus', ''); }
+}
+const btnJarvisSetuju = el('btnJarvisSetuju'), btnJarvisBatal = el('btnJarvisBatal');
+if (btnJarvisSetuju) btnJarvisSetuju.addEventListener('click', function() { jawabKonfirmasiJarvis(true); });
+if (btnJarvisBatal) btnJarvisBatal.addEventListener('click', function() { jawabKonfirmasiJarvis(false); });
+const btnJarvisBersih = el('btnJarvisBersih');
+if (btnJarvisBersih) btnJarvisBersih.addEventListener('click', function() {
+  riwayatJarvis.length = 0;
+  tampilKonfirmasiJarvis(null);
+  kosongkanNode(el('jarvisLog'));
+  tambahPesanJarvis('bot', 'Riwayat dibersihkan. Ada yang bisa saya bantu?');
+  toast('Riwayat J.A.R.V.I.S dibersihkan');
+});
+
+// ---------- Tools bonus ----------
+const aksiBonus = el('aksiBonus');
+function aturFieldBonus() {
+  const aksi = aksiBonus ? aksiBonus.value : 'waktu';
+  const butuhTeks = ['base64-encode', 'base64-decode', 'terjemahan', 'konversi', 'wiki', 'cuaca', 'hitung'].includes(aksi);
+  const butuhTarget = aksi === 'terjemahan';
+  const butuhIp = aksi === 'ipinfo';
+  const wT = el('wrapBonusTeks'), wTarget = el('wrapBonusTarget'), wIp = el('wrapBonusIp');
+  if (wT) wT.hidden = !butuhTeks;
+  if (wTarget) wTarget.hidden = !butuhTarget;
+  if (wIp) wIp.hidden = !butuhIp;
+}
+if (aksiBonus) { aksiBonus.addEventListener('change', aturFieldBonus); aturFieldBonus(); }
+const formBonus = el('formBonus');
+if (formBonus) formBonus.addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const aksi = String(f.get('aksi') || 'waktu');
+  const teksInput = String(f.get('teks') || '');
+  const target = String(f.get('target') || '').trim();
+  const ip = String(f.get('ip') || '').trim();
+  const tombol = e.target.querySelector('button[type="submit"]');
+  await sibuk(tombol, async function() {
+    isi('hasilBonus', 'Memproses…');
+    try {
+      const r = await api('/api/bonus', { aksi: aksi, teks: teksInput, target: target, ip: ip });
+      isi('hasilBonus', r.pesan || '');
+      toast('Tools bonus selesai');
+    } catch (err) { isi('hasilBonus', 'Gagal: ' + err.message, true); toast('Gagal: ' + err.message, true); }
+  });
+});
+
+// ---------- ADB Console ----------
+async function muatAdbStatus() {
+  const wadah = el('statusAdb'), hasil = el('hasilStatusAdb'), pilih = el('adbSerial');
+  if (wadah) { kosongkanNode(wadah); wadah.appendChild(buatNode('span', 'badge', 'Memuat…')); }
+  try {
+    const r = await apiGet('/api/adb/status');
+    if (wadah) {
+      kosongkanNode(wadah);
+      wadah.appendChild(buatNode('span', 'badge' + (r.ada ? ' on' : ''), r.ada ? '✅ ' + (r.versi || 'adb ada') : '❌ adb tidak ditemukan'));
+      const siap = (r.perangkat || []).filter(function(p) { return p.state === 'device'; }).length;
+      wadah.appendChild(buatNode('span', 'badge' + (siap ? ' on' : ''), siap + ' perangkat authorized'));
+    }
+    if (hasil) { hasil.textContent = r.pesan || (r.ada ? '' : 'Install adb dulu (Linux: sudo apt install -y adb).'); hasil.classList.toggle('gagal', !r.ada); }
+    if (pilih) {
+      const terpilih = pilih.value;
+      kosongkanNode(pilih);
+      const perangkat = r.perangkat || [];
+      if (!perangkat.length) {
+        const opt = document.createElement('option'); opt.value = ''; opt.textContent = '— belum ada perangkat —'; pilih.appendChild(opt);
+      } else {
+        perangkat.forEach(function(p) {
+          const opt = document.createElement('option');
+          opt.value = p.serial;
+          opt.textContent = p.serial + (p.model ? ' — ' + p.model : '') + ' [' + p.state + ']';
+          if (p.state !== 'device') opt.disabled = true;
+          pilih.appendChild(opt);
+        });
+        if (terpilih && perangkat.some(function(p) { return p.serial === terpilih && p.state === 'device'; })) pilih.value = terpilih;
+        else {
+          const pertamaSiap = perangkat.find(function(p) { return p.state === 'device'; });
+          if (pertamaSiap) pilih.value = pertamaSiap.serial;
+        }
+      }
+    }
+  } catch (err) {
+    if (wadah) { kosongkanNode(wadah); wadah.appendChild(buatNode('span', 'badge off', 'Gagal memuat ADB: ' + err.message)); }
+  }
+}
+const btnMuatAdb = el('btnMuatAdb');
+if (btnMuatAdb) btnMuatAdb.addEventListener('click', async function() {
+  await sibuk(btnMuatAdb, async function() { await muatAdbStatus(); });
+});
+const adbAksi = el('adbAksi');
+function aturFieldAdb() {
+  const aksi = adbAksi ? adbAksi.value : 'info';
+  const wFile = el('wrapAdbFile'), wRemote = el('wrapAdbRemote'), wPaket = el('wrapAdbPaket'), wShell = el('wrapAdbShell');
+  const fileInput = el('adbFile');
+  const butuhFile = aksi === 'install' || aksi === 'push';
+  if (wFile) wFile.hidden = !butuhFile;
+  if (fileInput) { fileInput.required = butuhFile; fileInput.accept = aksi === 'install' ? '.apk,application/vnd.android.package-archive' : ''; }
+  if (wRemote) wRemote.hidden = aksi !== 'push' && aksi !== 'pull';
+  if (wPaket) wPaket.hidden = aksi !== 'uninstall';
+  if (wShell) wShell.hidden = aksi !== 'shell';
+}
+if (adbAksi) { adbAksi.addEventListener('change', aturFieldAdb); aturFieldAdb(); }
+const formAdb = el('formAdb');
+if (formAdb) formAdb.addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const serial = String(f.get('serial') || '').trim();
+  const aksi = String(f.get('aksi') || 'info');
+  if (!serial) { isi('hasilAdb', 'Pilih perangkat authorized dulu.', true); return; }
+  const remote = String(f.get('remote') || '').trim();
+  const paket = String(f.get('paket') || '').trim();
+  const cmd = String(f.get('cmd') || '').trim();
+  const fileInput = el('adbFile');
+  const file = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+  if ((aksi === 'install' || aksi === 'push') && !file) { isi('hasilAdb', 'Pilih berkas yang akan diunggah dulu.', true); return; }
+  if ((aksi === 'push' || aksi === 'pull') && !remote) { isi('hasilAdb', 'Path di perangkat wajib diisi.', true); return; }
+  if (aksi === 'uninstall' && !paket) { isi('hasilAdb', 'Nama paket wajib diisi.', true); return; }
+  if (aksi === 'shell' && !cmd) { isi('hasilAdb', 'Perintah shell wajib diisi.', true); return; }
+  const labelKonfirmasi = {
+    info: null, screenshot: null,
+    install: 'Install ' + (file ? file.name : 'APK') + ' ke ' + serial + '?',
+    push: 'Push ' + (file ? file.name : 'berkas') + ' ke ' + serial + ':' + remote + '?',
+    pull: 'Pull ' + remote + ' dari ' + serial + ' ke server?',
+    shell: 'Jalankan perintah di ' + serial + ': ' + cmd + '?',
+    uninstall: 'Uninstall paket ' + paket + ' dari ' + serial + '?',
+    reboot: 'Reboot perangkat ' + serial + '?'
+  }[aksi];
+  if (labelKonfirmasi && !(await konfirmasi('Konfirmasi aksi ADB', labelKonfirmasi))) return;
+  const tombol = e.target.querySelector('button[type="submit"]');
+  await sibuk(tombol, async function() {
+    try {
+      pasangTautanUnduh('tautanAdb', null);
+      isi('hasilAdb', 'Menjalankan aksi ADB…');
+      const payload = { aksi: aksi, serial: serial, remote: remote, paket: paket, cmd: cmd };
+      if (aksi === 'install' || aksi === 'push') {
+        isi('hasilAdb', 'Mengunggah ' + file.name + '…');
+        const up = await unggahBerkas(file, aksi === 'install' ? 'apk' : 'file', function(p) {
+          setProgres('progresAdb', 'progresAdbBar', p);
+          isi('hasilAdb', 'Mengunggah ' + file.name + '… ' + p + '%');
+        });
+        payload.uploadId = up.id;
+        isi('hasilAdb', 'Berkas terunggah, menjalankan aksi ADB…');
+      }
+      setProgres('progresAdb', 'progresAdbBar', null);
+      const r = await api('/api/adb/aksi', payload);
+      isi('hasilAdb', r.pesan || 'Selesai.');
+      if (r.downloadUrl) pasangTautanUnduh('tautanAdb', r.downloadUrl, '⬇️ Unduh hasil ADB');
+      toast('Aksi ADB selesai');
+    } catch (err) {
+      setProgres('progresAdb', 'progresAdbBar', null);
+      isi('hasilAdb', 'Gagal: ' + err.message, true);
+      toast('ADB gagal: ' + err.message, true);
+    }
+  });
+});
+
+// ---------- Video lirik ----------
+async function muatVideoStatus() {
+  const wadah = el('statusVideo'); if (!wadah) return;
+  try {
+    const r = await apiGet('/api/video/status');
+    kosongkanNode(wadah);
+    wadah.appendChild(buatNode('span', 'badge' + (r.ffmpeg ? ' on' : ''), r.ffmpeg ? '✅ ffmpeg libx264/aac' : '❌ ffmpeg libx264/aac tidak ada'));
+    wadah.appendChild(buatNode('span', 'badge' + (r.whisper ? ' on' : ''), r.whisper ? '✅ whisper ada' : '❌ whisper tidak ada'));
+    const a = r.antrean || {};
+    wadah.appendChild(buatNode('span', 'badge' + (a.sedangBerjalan ? ' on' : ''), (a.sedangBerjalan ? '🎬 render berjalan' : 'antrean kosong') + ' • antre ' + (a.jumlahAntrean || 0) + '/' + (a.maksAntrean || 5)));
+  } catch (err) {
+    kosongkanNode(wadah);
+    wadah.appendChild(buatNode('span', 'badge off', 'Gagal memuat status: ' + err.message));
+  }
+}
+const btnMuatVideo = el('btnMuatVideo');
+if (btnMuatVideo) btnMuatVideo.addEventListener('click', async function() {
+  await sibuk(btnMuatVideo, async function() { await muatVideoStatus(); });
+});
+const videoSumber = el('videoSumber');
+function aturFieldVideo() {
+  const s = videoSumber ? videoSumber.value : 'lrc';
+  const butuhFile = ['lrc', 'srt', 'teks'].includes(s);
+  const butuhTeks = s === 'ketik';
+  const butuhJeda = s === 'teks' || s === 'ketik';
+  const wF = el('wrapVideoLirikFile'), wT = el('wrapVideoLirikTeks'), wJ = el('wrapVideoJeda');
+  if (wF) wF.hidden = !butuhFile;
+  if (wT) wT.hidden = !butuhTeks;
+  if (wJ) wJ.hidden = !butuhJeda;
+  const fi = el('videoLirik');
+  if (fi) fi.required = butuhFile;
+}
+if (videoSumber) { videoSumber.addEventListener('change', aturFieldVideo); aturFieldVideo(); }
+const formVideo = el('formVideo');
+if (formVideo) formVideo.addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const audioInput = el('videoAudio');
+  const fileAudio = audioInput && audioInput.files && audioInput.files[0] ? audioInput.files[0] : null;
+  if (!fileAudio) { isi('hasilVideo', 'Pilih berkas audio/video dulu.', true); return; }
+  const sumber = String(f.get('sumber') || 'lrc');
+  const lirikInput = el('videoLirik');
+  const fileLirik = lirikInput && lirikInput.files && lirikInput.files[0] ? lirikInput.files[0] : null;
+  const lirikTeks = String(f.get('lirikTeks') || '').trim();
+  if (['lrc', 'srt', 'teks'].includes(sumber) && !fileLirik) { isi('hasilVideo', 'Pilih berkas lirik dulu.', true); return; }
+  if (sumber === 'ketik' && !lirikTeks) { isi('hasilVideo', 'Teks lirik wajib diisi.', true); return; }
+  if (!(await konfirmasi('Render video lirik', 'Render video lirik dari ' + fileAudio.name + '? Proses berjalan di latar belakang dan bisa memakan waktu.'))) return;
+  const tombol = e.target.querySelector('button[type="submit"]');
+  await sibuk(tombol, async function() {
+    try {
+      pasangTautanUnduh('tautanVideo', null);
+      teks('logVideo', '');
+      isi('hasilVideo', 'Mengunggah audio…');
+      const upAudio = await unggahBerkas(fileAudio, 'audio', function(p) {
+        setProgres('progresVideo', 'progresVideoBar', p);
+        isi('hasilVideo', 'Mengunggah audio… ' + p + '%');
+      });
+      let uploadIdLirik = null;
+      if (['lrc', 'srt', 'teks'].includes(sumber)) {
+        isi('hasilVideo', 'Mengunggah berkas lirik…');
+        const upLirik = await unggahBerkas(fileLirik, 'lirik', function(p) {
+          setProgres('progresVideo', 'progresVideoBar', p);
+          isi('hasilVideo', 'Mengunggah berkas lirik… ' + p + '%');
+        });
+        uploadIdLirik = upLirik.id;
+      }
+      setProgres('progresVideo', 'progresVideoBar', null);
+      isi('hasilVideo', 'Memulai render…');
+      const r = await api('/api/video/render', {
+        uploadIdAudio: upAudio.id, uploadIdLirik: uploadIdLirik,
+        judul: String(f.get('judul') || '').trim(), sumber: sumber,
+        lirikTeks: lirikTeks, jeda: String(f.get('jeda') || '0'),
+        gaya: String(f.get('gaya') || 'kata'), ukuran: String(f.get('ukuran') || '1')
+      });
+      isi('hasilVideo', r.pesan || 'Render dimulai.');
+      toast('Render video dimulai');
+      if (r.jobId) {
+        pantauJob(r.jobId, {
+          statusId: 'hasilVideo', logId: 'logVideo',
+          onSelesai: function(h) {
+            const mb = h.ukuranByte ? (h.ukuranByte / 1048576).toFixed(2) + ' MB' : '-';
+            isi('hasilVideo', '✅ Video lirik selesai: ' + (h.outPath || '-') + ' (' + mb + ', ' + (h.jumlahBaris || '-') + ' baris, render ' + Math.round((h.renderMs || 0) / 1000) + ' dtk)');
+            if (h.downloadUrl) pasangTautanUnduh('tautanVideo', h.downloadUrl, '⬇️ Unduh Video Lirik (.mp4)');
+            toast('Render video lirik selesai');
+            muatVideoStatus();
+          }
+        });
+      }
+    } catch (err) {
+      setProgres('progresVideo', 'progresVideoBar', null);
+      isi('hasilVideo', 'Gagal: ' + err.message, true);
+      toast('Gagal render: ' + err.message, true);
+    }
+  });
+});
+
+// ---------- OSINT ----------
+async function muatOsintStatus() {
+  const wadah = el('statusOsint'); if (!wadah) return;
+  try {
+    const r = await apiGet('/api/osint/status');
+    kosongkanNode(wadah);
+    wadah.appendChild(buatNode('span', 'badge' + (r.ada ? ' on' : ''), r.ada ? '✅ user-scanner terdeteksi' + (r.cara ? ' (' + r.cara + ')' : '') : 'ℹ️ mode bawaan JS (±45 platform)'));
+  } catch (err) {
+    kosongkanNode(wadah);
+    wadah.appendChild(buatNode('span', 'badge off', 'Gagal memuat status: ' + err.message));
+  }
+}
+const btnMuatOsint = el('btnMuatOsint');
+if (btnMuatOsint) btnMuatOsint.addEventListener('click', async function() {
+  await sibuk(btnMuatOsint, async function() { await muatOsintStatus(); });
+});
+const formOsint = el('formOsint');
+if (formOsint) formOsint.addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const jenis = String(f.get('jenis') || 'username');
+  const target = String(f.get('target') || '').trim();
+  const kategori = String(f.get('kategori') || '').trim();
+  if (!target) { isi('hasilOsint', 'Target wajib diisi.', true); return; }
+  if (!(await konfirmasi('Mulai scan OSINT', 'Scan ' + jenis + ' "' + target + '"' + (kategori ? ' kategori ' + kategori : '') + '? Proses bisa beberapa menit.'))) return;
+  const tombol = e.target.querySelector('button[type="submit"]');
+  await sibuk(tombol, async function() {
+    try {
+      pasangTautanUnduh('tautanOsint', null);
+      teks('logOsint', '');
+      isi('hasilOsint', 'Memulai scan…');
+      const r = await api('/api/osint/scan', { jenis: jenis, target: target, kategori: kategori });
+      isi('hasilOsint', r.pesan || 'Scan dimulai.');
+      toast('Scan OSINT dimulai');
+      if (r.jobId) {
+        pantauJob(r.jobId, {
+          statusId: 'hasilOsint', logId: 'logOsint',
+          onSelesai: function(h) {
+            let teksHasil = h.teks || 'Scan selesai tanpa hasil teks.';
+            teksHasil += '\\n\\n✅ Scan selesai dalam ' + (h.durasiDetik || 0) + ' dtk • ' + (h.jumlah || 0) + ' platform diperiksa' + (h.modeBawaan ? ' (mode bawaan JS)' : ' (user-scanner)');
+            isi('hasilOsint', teksHasil);
+            if (h.downloadUrl) pasangTautanUnduh('tautanOsint', h.downloadUrl, '⬇️ Unduh JSON lengkap');
+            toast('Scan OSINT selesai');
+          }
+        });
+      }
+    } catch (err) { isi('hasilOsint', 'Gagal: ' + err.message, true); toast('Gagal scan: ' + err.message, true); }
+  });
+});
+const btnOsintModul = el('btnOsintModul');
+if (btnOsintModul) btnOsintModul.addEventListener('click', async function() {
+  const jenisEl = el('osintJenis');
+  const jenis = jenisEl ? jenisEl.value : 'username';
+  await sibuk(btnOsintModul, async function() {
+    try {
+      isi('hasilOsint', 'Mengambil daftar modul ' + jenis + '…');
+      const r = await apiGet('/api/osint/modul?jenis=' + encodeURIComponent(jenis));
+      isi('hasilOsint', r.modul || r.pesan || 'Daftar modul kosong.');
+      if (r.modul) toast('Daftar modul dimuat'); else toast('user-scanner belum terinstall', true);
+    } catch (err) { isi('hasilOsint', 'Gagal: ' + err.message, true); toast('Gagal: ' + err.message, true); }
+  });
+});
+
+// ---------- Pemuatan awal & refresh ----------
+async function muatSemuaPanelBaru() {
+  await Promise.allSettled([muatFitur(), muatAkun(), muatSpamStatus(), muatAdbStatus(), muatVideoStatus(), muatOsintStatus()]);
+}
+
+
+muatStatus(); muatQr(); muatJadwal(); muatSemuaPanelBaru();
 setInterval(muatStatus, 15000);
 setInterval(muatQr, 30000);
+setInterval(muatSpamStatus, 5000);
 </script>
 </body></html>`;
 }
@@ -891,6 +1894,70 @@ async function buatServerDashboard(opsi = {}) {
   const opsiGrup = { sock: opsi.sock || null, getSock: opsi.getSock || null };
   const ambilSock = () => { try { return typeof opsi.getSock === 'function' ? opsi.getSock() : opsi.sock; } catch (_) { return null; } };
 
+  const unggah = buatPengelolaUpload({ dir: opsi.uploadDir || path.join(__dirname, 'temp', 'dashboard-uploads'), maksByte: opsi.maksUploadByte || undefined });
+  try { unggah.bersihkanLama(); } catch (_) {}
+  const jobs = buatPengelolaJob({ maksSimpan: 100 });
+  const berkasHasil = new Map();
+  const jarvisTertunda = new Map();
+  const MAKS_TERTUNDA_MS = 5 * 60 * 1000;
+
+  function urlUnduh(id) {
+    return '/api/unduh/' + encodeURIComponent(id) + (token ? '?token=' + encodeURIComponent(token) : '');
+  }
+  function daftarkanUnduhan(filePath, nama) {
+    const abs = path.resolve(String(filePath || ''));
+    if (!abs || !fs.existsSync(abs)) return null;
+    let st;
+    try { st = fs.statSync(abs); } catch (_) { return null; }
+    if (!st.isFile()) return null;
+    const id = 'h_' + crypto.randomBytes(8).toString('hex');
+    const nm = namaBerkasAman(nama || path.basename(abs));
+    berkasHasil.set(id, { id, path: abs, nama: nm, ukuranByte: st.size, waktu: Date.now() });
+    while (berkasHasil.size > 200) {
+      const kunciLama = berkasHasil.keys().next().value;
+      if (kunciLama === undefined) break;
+      berkasHasil.delete(kunciLama);
+    }
+    return id;
+  }
+  function infoUnduhan(id) {
+    return id ? { unduhId: id, downloadUrl: urlUnduh(id) } : {};
+  }
+  function namaAkunAman(v) {
+    return String(v || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60);
+  }
+  function ambilKonteksJarvis() {
+    if (typeof opsi.konteksJarvis === 'function') {
+      try {
+        const k = opsi.konteksJarvis();
+        if (k && typeof k === 'object') return Object.assign({}, k);
+      } catch (_) {}
+    }
+    const st = getState() || {};
+    return {
+      sock: ambilSock(),
+      log,
+      rootDir: __dirname,
+      dariWA: false,
+      izinkanInstal: true,
+      getStatus: () => ({ status: st.status || '-', akun: st.akun || '-' })
+    };
+  }
+  function riwayatJarvisAman(v) {
+    if (!Array.isArray(v)) return [];
+    return v.slice(-8)
+      .filter((x) => x && (x.role === 'user' || x.role === 'assistant') && typeof x.content === 'string')
+      .map((x) => ({ role: x.role, content: x.content.slice(0, 1500) }));
+  }
+  function bersihkanTertundaJarvis() {
+    const batas = Date.now() - MAKS_TERTUNDA_MS;
+    for (const [id, v] of jarvisTertunda) if (v.waktu < batas) jarvisTertunda.delete(id);
+  }
+
+  let kirimBerjalan = false;
+  let spamStatus = { aktif: false, target: null, jumlah: 0, terkirim: 0, mulai: null, selesai: null, error: null, modePesan: 0 };
+  let menutupDashboard = false;
+
   async function cekGrupBolehDiatur(jid) {
     const { daftar, terverifikasi } = await ambilGrupDashboard(opsiGrup);
     if (terverifikasi && !daftar.some((g) => g.group_jid === jid)) return false;
@@ -910,8 +1977,18 @@ async function buatServerDashboard(opsi = {}) {
     log('[DASHBOARD] Grup ' + jid + ' diperbarui: ' + Object.keys(update).join(', '));
     return ringkasGrup({ ...tersimpan, group_jid: jid, group_name: tersimpan.group_name || jid });
   }
+  function tutupServerDashboard() {
+    if (menutupDashboard) return;
+    menutupDashboard = true;
+    try {
+      if (typeof opsi.matikanDashboard === 'function') opsi.matikanDashboard();
+      else server.close();
+    } catch (_) {
+      try { server.close(); } catch (_) {}
+    }
+    try { server.closeAllConnections?.(); } catch (_) {}
+  }
 
-  let kirimBerjalan = false;
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
@@ -923,29 +2000,88 @@ async function buatServerDashboard(opsi = {}) {
       if (!tokenValid(req, url, token)) {
         return teksRes(res, 401, '401 Unauthorized — sertakan ?token=… atau header x-dashboard-token');
       }
-      if (req.method === 'POST' && asalLintasOrigin(req)) {
+      if (req.method !== 'GET' && req.method !== 'HEAD' && asalLintasOrigin(req)) {
         return url.pathname.startsWith('/api/')
           ? jsonRes(res, 403, { pesan: '403 Origin tidak dikenal (tolak POST lintas situs)' })
           : teksRes(res, 403, '403 Origin tidak dikenal (tolak POST lintas situs)');
       }
+
+      // ---------- Unggah & unduh berkas ----------
+      if (req.method === 'POST' && url.pathname === '/api/upload') {
+        const cl = Number(req.headers['content-length']);
+        if (Number.isFinite(cl) && cl > unggah.maksByte) {
+          res.setHeader('Connection', 'close');
+          jsonRes(res, 413, { pesan: 'berkas terlalu besar (maks ' + Math.round(unggah.maksByte / 1048576) + ' MB)' });
+          try { req.resume(); } catch (_) {}
+          return;
+        }
+        const namaMentah = url.searchParams.get('nama') || req.headers['x-nama-berkas'] || 'berkas';
+        const jenis = url.searchParams.get('jenis') || 'file';
+        try {
+          const entri = await unggah.simpanStream(req, String(namaMentah), jenis);
+          log('[DASHBOARD] Upload selesai: ' + entri.nama + ' (' + entri.ukuranByte + ' byte, jenis ' + entri.jenis + ')');
+          return jsonRes(res, 201, {
+            pesan: 'Berkas terunggah: ' + entri.nama,
+            id: entri.id, nama: entri.nama, jenis: entri.jenis, ukuranByte: entri.ukuranByte,
+            ...infoUnduhan(entri.id)
+          });
+        } catch (e) {
+          try { req.resume(); } catch (_) {}
+          return jsonRes(res, e.statusCode || 400, { pesan: e.message || 'upload gagal' });
+        }
+      }
+      if (req.method === 'GET' && (url.pathname === '/api/unduh' || url.pathname.startsWith('/api/unduh/'))) {
+        let idMentah = String(url.searchParams.get('id') || '');
+        if (url.pathname.startsWith('/api/unduh/')) {
+          try { idMentah = decodeURIComponent(url.pathname.slice('/api/unduh/'.length)); }
+          catch (_) { return jsonRes(res, 400, { pesan: 'ID unduhan tidak valid' }); }
+        }
+        const entri = unggah.ambil(idMentah) || berkasHasil.get(idMentah);
+        if (!entri || !fs.existsSync(entri.path)) return teksRes(res, 404, '404 berkas tidak ditemukan');
+        const ext = path.extname(entri.nama || entri.path).toLowerCase();
+        const tipe = {
+          '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+          '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
+          '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.lrc': 'text/plain; charset=utf-8',
+          '.srt': 'text/plain; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
+          '.json': 'application/json; charset=utf-8', '.zip': 'application/zip', '.apk': 'application/vnd.android.package-archive'
+        }[ext] || 'application/octet-stream';
+        let ukuran = entri.ukuranByte;
+        try { ukuran = fs.statSync(entri.path).size; } catch (_) {}
+        const nmFallback = String(entri.nama || 'berkas').replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+        const nmUtf8 = encodeURIComponent(String(entri.nama || 'berkas')).replace(/'/g, '%27');
+        res.writeHead(200, {
+          'Content-Type': tipe,
+          'Content-Length': ukuran,
+          'Content-Disposition': 'attachment; filename="' + nmFallback + '"; filename*=UTF-8\'\'' + nmUtf8,
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff'
+        });
+        const stream = fs.createReadStream(entri.path);
+        stream.on('error', () => { try { res.destroy(); } catch (_) {} });
+        return stream.pipe(res);
+      }
+
+      // ---------- Status & halaman ----------
       if (req.method === 'GET' && url.pathname === '/api/status') {
         const st = getState() || {};
         return jsonRes(res, 200, {
           akun: st.akun || null,
           status: st.status || null,
           adaQr: Boolean(st.qr),
+          kodePairing: st.kodePairing || null,
           statistik: ambilStatistik(),
           ramProsesMb: Math.round(process.memoryUsage().rss / 1048576),
           uptimeDetik: Math.round(process.uptime()),
           loadavg: os.loadavg()[0],
           jadwalBroadcast: jadwalBroadcast.size,
           jumlahGrup: (await daftarGrupDashboard(opsiGrup)).length,
-          dashboard: { host, port, tokenAktif: Boolean(token) }
+          dashboard: { host, port, tokenAktif: Boolean(token), aktif: true }
         });
       }
       if (req.method === 'GET' && url.pathname === '/api/qr') {
         const st = getState() || {};
-        return jsonRes(res, 200, { adaQr: Boolean(st.qr), qrDataUrl: await qrDataUrlDariState(st) });
+        return jsonRes(res, 200, { adaQr: Boolean(st.qr), qrDataUrl: await qrDataUrlDariState(st), kodePairing: st.kodePairing || null });
       }
       if (req.method === 'GET' && url.pathname === '/api/groups') {
         return jsonRes(res, 200, (await daftarGrupDashboard(opsiGrup)).map(ringkasGrup));
@@ -953,7 +2089,41 @@ async function buatServerDashboard(opsi = {}) {
       if (req.method === 'GET' && url.pathname === '/api/jadwal') {
         return jsonRes(res, 200, [...jadwalBroadcast.values()]);
       }
-      if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
+      if (req.method === 'GET' && url.pathname === '/api/fitur/status') {
+        const [ffmpegStiker, ffmpegVideo, whisper, ytdlp, adb, osint] = await Promise.all([
+          cekFFmpeg().catch(() => false),
+          cekFFmpegVideo().catch(() => false),
+          cekWhisper().catch(() => false),
+          cekYtDlp().catch(() => false),
+          cekAdb().catch((e) => ({ ada: false, pesan: e.message })),
+          cekUserScanner().catch((e) => ({ ada: false, pesan: e.message }))
+        ]);
+        return jsonRes(res, 200, {
+          ffmpegStiker: Boolean(ffmpegStiker),
+          ffmpegVideo: Boolean(ffmpegVideo),
+          whisper: Boolean(whisper),
+          ytdlp: Boolean(ytdlp),
+          ai: aiTerkonfigurasi(),
+          adb: { ada: Boolean(adb.ada), versi: adb.versi || null, pesan: adb.pesan || null },
+          osint: { ada: Boolean(osint.ada), cara: osint.cara || null },
+          uploadMaksMb: Math.round(unggah.maksByte / 1048576),
+          dashboard: { host, port, tokenAktif: Boolean(token), aktif: true }
+        });
+      }
+      if (req.method === 'GET' && url.pathname === '/') {
+        const st = getState() || {};
+        const qrDataUrl = await qrDataUrlDariState(st);
+        if (req.url === '/' || req.url.startsWith('/?')) {
+          const daftarGrup = await daftarGrupDashboard(opsiGrup);
+          res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Referrer-Policy': 'no-referrer',
+            'X-Content-Type-Options': 'nosniff'
+          });
+          return res.end(halamanDashboard({ ...st, qrDataUrl, jadwal: [...jadwalBroadcast.values()] }, ambilStatistik(), daftarGrup, token));
+        }
+      }
+      if (req.method === 'GET' && url.pathname === '/index.html') {
         const st = getState() || {};
         const qrDataUrl = await qrDataUrlDariState(st);
         const daftarGrup = await daftarGrupDashboard(opsiGrup);
@@ -964,6 +2134,461 @@ async function buatServerDashboard(opsi = {}) {
         });
         return res.end(halamanDashboard({ ...st, qrDataUrl, jadwal: [...jadwalBroadcast.values()] }, ambilStatistik(), daftarGrup, token));
       }
+      if (req.method === 'GET' && url.pathname === '/api/dashboard/status') {
+        const st = getState() || {};
+        return jsonRes(res, 200, {
+          aktif: true, host, port, tokenAktif: Boolean(token),
+          uptimeDetik: Math.round(process.uptime()),
+          status: st.status || null, akun: st.akun || null
+        });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/dashboard/mati') {
+        await bacaBody(req).catch(() => null);
+        log('[DASHBOARD] Dashboard dimatikan dari browser.');
+        jsonRes(res, 200, { pesan: 'Dashboard dimatikan. Nyalakan lagi lewat terminal menu [12] atau jalankan ulang bot.' });
+        setTimeout(tutupServerDashboard, 250);
+        return;
+      }
+
+      // ---------- Akun WhatsApp (butuh proses bot) ----------
+      if (req.method === 'GET' && url.pathname === '/api/akun') {
+        if (typeof opsi.daftarAkun !== 'function') {
+          return jsonRes(res, 200, { tersedia: false, pesan: 'Manajemen akun hanya tersedia saat dashboard berjalan di proses bot (npm start).', aktif: null, terhubung: false, daftar: [] });
+        }
+        const data = await opsi.daftarAkun();
+        return jsonRes(res, 200, { tersedia: true, ...(data || {}) });
+      }
+      if (req.method === 'POST' && ['/api/akun/ganti', '/api/akun/tambah', '/api/akun/hapus', '/api/akun/hubungkan'].includes(url.pathname)) {
+        const { json, form } = await bacaBody(req);
+        const data = json || Object.fromEntries(form.entries());
+        if (typeof opsi.daftarAkun !== 'function') {
+          return jsonRes(res, 503, { pesan: 'Manajemen akun hanya tersedia saat dashboard berjalan di proses bot (npm start).' });
+        }
+        if (url.pathname === '/api/akun/ganti' || url.pathname === '/api/akun/tambah') {
+          const nama = namaAkunAman(data.nama);
+          if (!nama) return jsonRes(res, 400, { pesan: 'Nama akun wajib diisi (huruf/angka/_/-)' });
+          const fn = url.pathname === '/api/akun/tambah'
+            ? (typeof opsi.tambahAkun === 'function' ? opsi.tambahAkun : opsi.gantiAkun)
+            : opsi.gantiAkun;
+          if (typeof fn !== 'function') return jsonRes(res, 503, { pesan: 'Aksi akun belum didukung proses bot ini.' });
+          const r = await fn(nama);
+          const pesan = typeof r === 'string' ? r : (r && r.pesan) || ('Akun "' + nama + '" diproses.');
+          return jsonRes(res, 200, { pesan, akun: nama, hasil: r && typeof r === 'object' ? r : null });
+        }
+        if (url.pathname === '/api/akun/hapus') {
+          const nama = namaAkunAman(data.nama);
+          if (!nama) return jsonRes(res, 400, { pesan: 'Nama akun wajib diisi' });
+          if (String(data.konfirmasi || '').trim() !== nama) return jsonRes(res, 400, { pesan: 'Ketik ulang nama akun persis untuk konfirmasi hapus' });
+          if (typeof opsi.hapusAkun !== 'function') return jsonRes(res, 503, { pesan: 'Hapus akun belum didukung proses bot ini.' });
+          const r = await opsi.hapusAkun(nama);
+          const pesan = typeof r === 'string' ? r : (r && r.pesan) || ('Akun "' + nama + '" dihapus.');
+          return jsonRes(res, 200, { pesan, hasil: r && typeof r === 'object' ? r : null });
+        }
+        // hubungkan perangkat
+        const metode = String(data.metode || 'qr').toLowerCase();
+        if (!['qr', 'pairing', 'cloud'].includes(metode)) return jsonRes(res, 400, { pesan: 'Metode harus qr, pairing, atau cloud' });
+        const param = { metode };
+        if (metode === 'pairing') {
+          const nomor = String(data.nomor || '').replace(/[^0-9]/g, '');
+          if (nomor.length < 9 || nomor.length > 15) return jsonRes(res, 400, { pesan: 'Nomor pairing harus 9-15 digit (contoh 628123456789)' });
+          param.nomor = nomor;
+        }
+        if (metode === 'cloud') {
+          const phoneId = String(data.phoneId || '').trim();
+          const tokenCloud = String(data.token || '').trim();
+          if (!phoneId || !tokenCloud) return jsonRes(res, 400, { pesan: 'Phone Number ID dan Access Token wajib diisi' });
+          if (phoneId.length > 100 || tokenCloud.length > 1000) return jsonRes(res, 400, { pesan: 'Kredensial Cloud API tidak valid' });
+          param.phoneId = phoneId; param.token = tokenCloud;
+        }
+        if (typeof opsi.hubungkanAkun !== 'function') return jsonRes(res, 503, { pesan: 'Hubungkan perangkat belum didukung proses bot ini.' });
+        const r = await opsi.hubungkanAkun(param);
+        const pesan = typeof r === 'string' ? r : (r && r.pesan) || ('Menghubungkan perangkat lewat ' + metode + '…');
+        return jsonRes(res, 200, { pesan, metode, hasil: r && typeof r === 'object' ? r : null });
+      }
+
+      // ---------- Tools bonus ----------
+      if (req.method === 'POST' && url.pathname === '/api/bonus') {
+        const { json, form } = await bacaBody(req);
+        const data = json || Object.fromEntries(form.entries());
+        const aksi = String(data.aksi || '').toLowerCase();
+        const teks = String(data.teks || '').slice(0, 4000);
+        const target = String(data.target || '').slice(0, 20).toLowerCase();
+        const ip = String(data.ip || '').trim().slice(0, 200);
+        let pesan;
+        if (aksi === 'waktu') pesan = getWaktu();
+        else if (aksi === 'ping') {
+          const t0 = Date.now();
+          pesan = (await getPublicIP()) + '\n⏱️ Respons dalam ' + (Date.now() - t0) + ' ms';
+        } else if (aksi === 'base64-encode' || aksi === 'encode') {
+          if (!teks) return jsonRes(res, 400, { pesan: 'Teks wajib diisi' });
+          pesan = encodeBase64(teks);
+        } else if (aksi === 'base64-decode' || aksi === 'decode') {
+          if (!teks) return jsonRes(res, 400, { pesan: 'Kode Base64 wajib diisi' });
+          pesan = decodeBase64(teks);
+        } else if (aksi === 'terjemahan') {
+          if (!teks) return jsonRes(res, 400, { pesan: 'Teks wajib diisi' });
+          pesan = await translateText(teks, target || 'id');
+        } else if (aksi === 'konversi') {
+          if (!teks) return jsonRes(res, 400, { pesan: 'Contoh: 10 km m / 100 c f / 2 kg g' });
+          pesan = konversiSatuan(teks);
+        } else if (aksi === 'fakta') pesan = getFakta();
+        else if (aksi === 'quote') pesan = getQuote();
+        else if (aksi === 'ipinfo') pesan = await getIpInfo(ip);
+        else if (aksi === 'wiki') {
+          if (!teks) return jsonRes(res, 400, { pesan: 'Topik wajib diisi' });
+          pesan = await getWikipedia(teks);
+        } else if (aksi === 'cuaca') {
+          if (!teks) return jsonRes(res, 400, { pesan: 'Nama kota wajib diisi' });
+          pesan = await getCuaca(teks);
+        } else if (aksi === 'hitung') {
+          if (!teks) return jsonRes(res, 400, { pesan: 'Rumus wajib diisi' });
+          pesan = hitungMatematika(teks);
+        } else if (aksi === 'joke') pesan = getJoke();
+        else return jsonRes(res, 400, { pesan: 'Aksi tools bonus tidak dikenal' });
+        return jsonRes(res, 200, { pesan: String(pesan ?? '') });
+      }
+
+      // ---------- J.A.R.V.I.S ----------
+      if (req.method === 'POST' && url.pathname === '/api/jarvis/chat') {
+        bersihkanTertundaJarvis();
+        const { json, form } = await bacaBody(req);
+        const data = json || Object.fromEntries(form.entries());
+        const teks = String(data.pesan || '').trim().slice(0, 4000);
+        if (!teks) return jsonRes(res, 400, { pesan: 'Pesan wajib diisi' });
+        const riwayat = riwayatJarvisAman(data.riwayat);
+        const ctx = Object.assign(ambilKonteksJarvis(), { konfirmasi: async () => 'tunda' });
+        const hasil = await prosesAgenCerdas(teks, ctx, { riwayat, log: () => {} });
+        if (hasil && hasil.tertunda) {
+          const id = crypto.randomBytes(8).toString('hex');
+          jarvisTertunda.set(id, { id, langkah: hasil.langkah || [], waktu: Date.now(), pesan: teks });
+          const langkahRingkas = (hasil.langkah || []).map((l) => ({ tool: l.tool, arg: l.arg || {} }));
+          return jsonRes(res, 200, { pesan: hasil.teks || 'Aksi butuh konfirmasi.', tertunda: true, ok: false, konfirmasi: { id, langkah: langkahRingkas } });
+        }
+        return jsonRes(res, 200, {
+          pesan: hasil && typeof hasil === 'object' ? (hasil.teks || '✅ Selesai.') : String(hasil || '✅ Selesai.'),
+          ok: !(hasil && typeof hasil === 'object' && hasil.ok === false),
+          tertunda: false,
+          langkah: Array.isArray(hasil && hasil.langkah) ? hasil.langkah.map((l) => ({ tool: l.tool })) : []
+        });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/jarvis/konfirmasi') {
+        bersihkanTertundaJarvis();
+        const { json, form } = await bacaBody(req);
+        const data = json || Object.fromEntries(form.entries());
+        const id = String(data.id || '');
+        const entri = jarvisTertunda.get(id);
+        if (!entri) return jsonRes(res, 404, { pesan: 'Konfirmasi tidak ditemukan atau sudah kedaluwarsa' });
+        jarvisTertunda.delete(id);
+        if (!data.setuju) return jsonRes(res, 200, { ok: false, pesan: '⏹️ Dibatalkan oleh pengguna.' });
+        const ctx = ambilKonteksJarvis();
+        const hasil = await jalankanRencana({ langkah: entri.langkah || [] }, ctx, { dikonfirmasi: true });
+        return jsonRes(res, 200, {
+          ok: hasil.ok !== false,
+          pesan: hasil.teks || '✅ Selesai.',
+          langkah: Array.isArray(hasil.langkah) ? hasil.langkah.map((l) => ({ tool: l.tool })) : []
+        });
+      }
+
+      // ---------- Spam terkontrol ----------
+      if (req.method === 'GET' && url.pathname === '/api/spam/status') {
+        return jsonRes(res, 200, { aktif: Boolean(spamStatus.aktif || adaSpamAktif()), status: spamStatus });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/spam') {
+        const { json, form } = await bacaBody(req);
+        const data = json || Object.fromEntries(form.entries());
+        if (!data.yakin) return jsonRes(res, 400, { pesan: 'Konfirmasi mulai spam wajib disetujui' });
+        const sock = ambilSock();
+        if (!sock || typeof sock.sendMessage !== 'function') return jsonRes(res, 503, { pesan: 'Bot belum terhubung ke WhatsApp (mode QR/Pairing) — spam tidak bisa dijalankan dari dashboard ini.' });
+        const target = String(data.target || '').trim();
+        if (!jidDariTarget(target)) return jsonRes(res, 400, { pesan: 'Nomor tujuan tidak valid (perlu 9-15 digit, contoh 628123456789; awalan 08 otomatis jadi 62).' });
+        const mode = data.mode === 'daftar' ? 'daftar' : 'satu';
+        let daftar = [];
+        if (mode === 'daftar') {
+          const mentah = Array.isArray(data.pesanList) ? data.pesanList : String(data.pesanList || '').split(/\r?\n/);
+          daftar = mentah.map((t) => String(t || '').trim()).filter(Boolean).slice(0, 20);
+        } else {
+          const satu = String(data.pesan || '').trim();
+          if (satu) daftar = [satu];
+        }
+        if (!daftar.length) return jsonRes(res, 400, { pesan: 'Isi pesan spam wajib diisi' });
+        if (spamStatus.aktif || adaSpamAktif()) return jsonRes(res, 409, { pesan: 'Spam lain masih berjalan — hentikan dulu atau tunggu selesai.' });
+        const jumlah = Math.min(Math.max(parseInt(data.jumlah, 10) || 10, 1), 100);
+        const dMin = Math.min(Math.max(parseInt(data.delayMin, 10) || 3, 2), 60);
+        const dMax = Math.min(Math.max(parseInt(data.delayMax, 10) || 8, dMin), 120);
+        spamStatus = { aktif: true, target, jumlah, terkirim: 0, mulai: Date.now(), selesai: null, error: null, modePesan: daftar.length };
+        jsonRes(res, 202, { pesan: 'Spam dimulai di latar belakang ke ' + target + ' (' + jumlah + 'x, delay ' + dMin + '–' + dMax + ' dtk).' });
+        const logSpam = (m) => {
+          const cocok = /\((\d+)\/(\d+)\) Terkirim/.exec(String(m || ''));
+          if (cocok) spamStatus.terkirim = parseInt(cocok[1], 10) || spamStatus.terkirim;
+          log(m);
+        };
+        kirimSpam(sock, target, daftar, { jumlah, delayMin: dMin, delayMax: dMax, log: logSpam })
+          .then((n) => {
+            spamStatus.aktif = false;
+            spamStatus.terkirim = n;
+            spamStatus.selesai = Date.now();
+            log('[DASHBOARD] Spam selesai: ' + n + '/' + jumlah + ' ke ' + target);
+          })
+          .catch((e) => {
+            spamStatus.aktif = false;
+            spamStatus.error = String((e && e.message) || e);
+            spamStatus.selesai = Date.now();
+            log('[DASHBOARD] Spam gagal: ' + spamStatus.error);
+          });
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/api/spam/stop') {
+        await bacaBody(req).catch(() => null);
+        const n = hentikanSemuaSpam();
+        log('[DASHBOARD] Stop spam diminta dari browser (' + n + ' target).');
+        return jsonRes(res, 200, { pesan: n ? 'Permintaan berhenti dikirim ke ' + n + ' spam aktif.' : 'Tidak ada spam aktif untuk dihentikan.', dihentikan: n });
+      }
+
+      // ---------- ADB Console ----------
+      if (req.method === 'GET' && url.pathname === '/api/adb/status') {
+        const cek = await cekAdb();
+        let perangkat = [];
+        let pesanGagal = null;
+        if (cek.ada) {
+          try { perangkat = await daftarPerangkat(); }
+          catch (e) { pesanGagal = 'Gagal menjalankan adb devices: ' + e.message; }
+        }
+        return jsonRes(res, 200, {
+          ada: Boolean(cek.ada), versi: cek.ada ? cek.versi : null,
+          pesan: cek.ada ? pesanGagal : cek.pesan,
+          perangkat
+        });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/adb/aksi') {
+        const { json, form } = await bacaBody(req);
+        const data = json || Object.fromEntries(form.entries());
+        const aksi = String(data.aksi || '').toLowerCase();
+        const serial = String(data.serial || '').trim();
+        if (!serialValid(serial)) return jsonRes(res, 400, { pesan: 'Serial perangkat tidak valid' });
+        const ambilUpload = (id, jenisBoleh) => {
+          const entri = unggah.ambil(String(id || ''));
+          if (!entri) throw Object.assign(new Error('Berkas unggahan tidak ditemukan — unggah ulang dulu'), { statusCode: 400 });
+          if (jenisBoleh && !jenisBoleh.includes(entri.jenis)) throw Object.assign(new Error('Jenis berkas unggahan tidak sesuai'), { statusCode: 400 });
+          return entri;
+        };
+        try {
+          if (aksi === 'info') {
+            const i = await ambilInfoPerangkat(serial);
+            const pesan = [
+              '📱 Info Perangkat',
+              '• Model   : ' + (i.model || '-'),
+              '• Android : ' + (i.android || '-') + (i.sdk ? ' (SDK ' + i.sdk + ')' : ''),
+              '• Serial  : ' + (i.serialNo || serial),
+              '• Baterai : ' + (i.baterai || '-')
+            ].join('\n');
+            return jsonRes(res, 200, { pesan, info: i });
+          }
+          if (aksi === 'screenshot') {
+            const f = await screenshot(serial, path.join(__dirname, 'hasil_adb'));
+            const unduhId = daftarkanUnduhan(f);
+            return jsonRes(res, 200, { pesan: '✅ Screenshot tersimpan: ' + f + ' (' + Math.round(fs.statSync(f).size / 1024) + ' KB)', filePath: f, ...infoUnduhan(unduhId) });
+          }
+          if (aksi === 'install') {
+            const entri = ambilUpload(data.uploadId, ['apk']);
+            const out = await installApk(serial, entri.path);
+            return jsonRes(res, 200, { pesan: '✅ ' + out });
+          }
+          if (aksi === 'push') {
+            const entri = ambilUpload(data.uploadId, ['file', 'apk', 'audio', 'lirik', 'stiker']);
+            const remote = String(data.remote || '').trim();
+            if (!remote || remote.length > 500 || remote.includes('\0')) return jsonRes(res, 400, { pesan: 'Path tujuan di perangkat wajib diisi (maks 500 karakter)' });
+            const tujuan = remote.endsWith('/') ? remote + entri.nama : remote;
+            const out = await pushFile(serial, entri.path, tujuan);
+            return jsonRes(res, 200, { pesan: '✅ ' + out });
+          }
+          if (aksi === 'pull') {
+            const remote = String(data.remote || '').trim();
+            if (!remote || remote.length > 500 || remote.includes('\0')) return jsonRes(res, 400, { pesan: 'Path file di perangkat wajib diisi (maks 500 karakter)' });
+            const dir = path.join(__dirname, 'hasil_adb');
+            fs.mkdirSync(dir, { recursive: true });
+            const nama = 'pull-' + Date.now() + '-' + namaBerkasAman(path.basename(remote.replace(/[\\/]+$/, '')) || 'berkas');
+            const lokal = path.join(dir, nama);
+            const out = await pullFile(serial, remote, lokal);
+            const unduhId = daftarkanUnduhan(lokal);
+            return jsonRes(res, 200, { pesan: '✅ ' + out, filePath: lokal, ...infoUnduhan(unduhId) });
+          }
+          if (aksi === 'shell') {
+            const cmd = String(data.cmd || '').trim();
+            if (!cmd || cmd.length > 500) return jsonRes(res, 400, { pesan: 'Perintah shell wajib diisi (maks 500 karakter)' });
+            const out = await shellPerangkat(serial, cmd);
+            return jsonRes(res, 200, { pesan: '🖥️ Hasil:\n' + (out || '(tanpa output)') });
+          }
+          if (aksi === 'uninstall') {
+            const paket = String(data.paket || '').trim();
+            if (!namaPaketValid(paket)) return jsonRes(res, 400, { pesan: 'Nama paket tidak valid (contoh com.example.app)' });
+            const out = await uninstallPaket(serial, paket);
+            return jsonRes(res, 200, { pesan: '✅ ' + out });
+          }
+          if (aksi === 'reboot') {
+            await rebootPerangkat(serial);
+            return jsonRes(res, 200, { pesan: '✅ Perangkat direboot.' });
+          }
+          return jsonRes(res, 400, { pesan: 'Aksi ADB tidak dikenal' });
+        } catch (e) {
+          const detail = String(e.stderr || e.message || e).trim().split('\n')[0];
+          return jsonRes(res, e.statusCode || 500, { pesan: 'Aksi ADB gagal: ' + detail });
+        }
+      }
+
+      // ---------- Video lirik ----------
+      if (req.method === 'GET' && url.pathname === '/api/video/status') {
+        return jsonRes(res, 200, {
+          ffmpeg: await cekFFmpegVideo().catch(() => false),
+          whisper: await cekWhisper().catch(() => false),
+          antrean: infoAntreanRender()
+        });
+      }
+      if (req.method === 'POST' && url.pathname === '/api/video/render') {
+        const { json, form } = await bacaBody(req);
+        const data = json || Object.fromEntries(form.entries());
+        if (!(await cekFFmpegVideo().catch(() => false))) {
+          return jsonRes(res, 503, { pesan: 'ffmpeg dengan libx264/aac tidak ditemukan. Install: sudo apt install -y ffmpeg' });
+        }
+        const entriAudio = unggah.ambil(String(data.uploadIdAudio || ''));
+        if (!entriAudio) return jsonRes(res, 400, { pesan: 'Unggah berkas audio terlebih dahulu' });
+        if (entriAudio.jenis !== 'audio') return jsonRes(res, 400, { pesan: 'Berkas audio harus diunggah dengan jenis audio' });
+        const sumber = String(data.sumber || 'lrc').toLowerCase();
+        if (!['lrc', 'srt', 'teks', 'ketik', 'whisper'].includes(sumber)) return jsonRes(res, 400, { pesan: 'Sumber lirik tidak dikenal' });
+        let entriLirik = null;
+        let lirikTeks = String(data.lirikTeks || '').trim().slice(0, 50000);
+        if (['lrc', 'srt', 'teks'].includes(sumber)) {
+          entriLirik = unggah.ambil(String(data.uploadIdLirik || ''));
+          if (!entriLirik) return jsonRes(res, 400, { pesan: 'Unggah berkas lirik (.lrc/.srt/.txt) terlebih dahulu' });
+          if (entriLirik.jenis !== 'lirik') return jsonRes(res, 400, { pesan: 'Berkas lirik harus diunggah dengan jenis lirik' });
+        } else if (sumber === 'ketik') {
+          if (!lirikTeks) return jsonRes(res, 400, { pesan: 'Teks lirik wajib diisi' });
+        } else if (sumber === 'whisper') {
+          if (!(await cekWhisper().catch(() => false))) {
+            return jsonRes(res, 503, { pesan: 'Binary whisper tidak ditemukan. Install: pip install openai-whisper — atau pakai sumber LRC/SRT/teks.' });
+          }
+        }
+        const judulMentah = String(data.judul || '').trim().slice(0, 100)
+          || path.basename(entriAudio.nama, path.extname(entriAudio.nama)).replace(/[_-]+/g, ' ').trim()
+          || 'video lirik';
+        const gaya = data.gaya === 'baris' ? 'baris' : 'kata';
+        const presetUkuran = {
+          '2': { lebar: 720, tinggi: 1280, fps: 30 },
+          '3': { lebar: 1080, tinggi: 1920, fps: 60 },
+          '4': { lebar: 2160, tinggi: 3840, fps: 60 }
+        }[String(data.ukuran || '1')] || { lebar: 1080, tinggi: 1920, fps: 30 };
+        const jeda = Math.max(0, parseFloat(String(data.jeda || '0').replace(',', '.')) || 0);
+        const job = jobs.buat('video', { judul: judulMentah, sumber, langkah: 'menyiapkan' });
+        jsonRes(res, 202, { pesan: 'Render video lirik dimulai di latar belakang. Pantau status di panel hasil.', jobId: job.id });
+        jobs.jalankan(job, async () => {
+          const logJob = (m) => {
+            const teksLog = String(m || '').slice(0, 400);
+            if (!teksLog) return;
+            job.log.push(teksLog);
+            if (job.log.length > 200) job.log.shift();
+            log('[DASHBOARD VIDEO] ' + teksLog);
+          };
+          const durasi = await durasiAudioFile(entriAudio.path);
+          const isiLirik = entriLirik ? fs.readFileSync(entriLirik.path, 'utf8') : '';
+          let barisWaktu = null;
+          let perluJeda = false;
+          if (sumber === 'lrc') barisWaktu = uraiLrc(isiLirik);
+          else if (sumber === 'srt') barisWaktu = uraiSrt(isiLirik);
+          else if (sumber === 'teks') { perluJeda = true; barisWaktu = isiLirik; }
+          else if (sumber === 'ketik') { perluJeda = true; barisWaktu = lirikTeks; }
+          else if (sumber === 'whisper') {
+            job.langkah = 'transkripsi whisper';
+            barisWaktu = uraiSrt(await transkripOtomatis(entriAudio.path, path.join(__dirname, 'temp', 'whisper-dashboard')));
+          }
+          if (perluJeda) barisWaktu = bagiWaktuRata(barisWaktu, durasi, jeda);
+          if (!Array.isArray(barisWaktu) || !barisWaktu.length) throw new Error('Tidak ada baris lirik yang terbaca — periksa format file liriknya');
+          job.langkah = 'render ffmpeg';
+          const dirOut = path.join(__dirname, 'hasil_video');
+          fs.mkdirSync(dirOut, { recursive: true });
+          let outPath = path.join(dirOut, slugJudul(judulMentah) + '_lirik.mp4');
+          if (fs.existsSync(outPath)) outPath = path.join(dirOut, slugJudul(judulMentah) + '_' + Date.now() + '_lirik.mp4');
+          const hasil = await buatVideoLirik(Object.assign({
+            audioPath: entriAudio.path, baris: barisWaktu, judul: judulMentah,
+            outPath, gaya, log: logJob
+          }, presetUkuran));
+          const unduhId = daftarkanUnduhan(hasil.outPath);
+          return { ...hasil, judul: judulMentah, ...infoUnduhan(unduhId) };
+        });
+        return;
+      }
+
+      // ---------- OSINT ----------
+      if (req.method === 'GET' && url.pathname === '/api/osint/status') {
+        const deteksi = await cekUserScanner().catch((e) => ({ ada: false, pesan: e.message }));
+        return jsonRes(res, 200, {
+          ada: Boolean(deteksi.ada), cara: deteksi.cara || null,
+          perintah: deteksi.ada ? deteksi.perintah : null,
+          teksTanpaScanner: TEKS_TANPA_SCANNER
+        });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/osint/modul') {
+        const jenis = String(url.searchParams.get('jenis') || 'username').toLowerCase() === 'email' ? 'email' : 'username';
+        const deteksi = await cekUserScanner().catch((e) => ({ ada: false, pesan: e.message }));
+        if (!deteksi.ada) return jsonRes(res, 200, { modul: null, pesan: TEKS_TANPA_SCANNER });
+        const flag = jenis === 'email' ? '-le' : '-lu';
+        try {
+          const out = await new Promise((resolve, reject) => {
+            execFile(deteksi.perintah[0], [...deteksi.perintah.slice(1), flag], { timeout: 60000, maxBuffer: 8 * 1024 * 1024 }, (e, so, se) => {
+              if (e) { e.stderr = se || ''; return reject(e); }
+              return resolve(so);
+            });
+          });
+          return jsonRes(res, 200, { modul: String(out).slice(0, 12000), jenis });
+        } catch (e) {
+          const detail = String(e.stderr || e.message || e).trim().split('\n').filter(Boolean).pop();
+          return jsonRes(res, 500, { pesan: 'Gagal mengambil daftar modul: ' + detail });
+        }
+      }
+      if (req.method === 'POST' && url.pathname === '/api/osint/scan') {
+        const { json, form } = await bacaBody(req);
+        const data = json || Object.fromEntries(form.entries());
+        const jenis = String(data.jenis || 'username').toLowerCase() === 'email' ? 'email' : 'username';
+        const mentah = String(data.target || '').trim();
+        const target = jenis === 'username' ? validasiUsername(mentah) : validasiEmail(mentah);
+        if (!target) return jsonRes(res, 400, { pesan: 'Target tidak valid' + (jenis === 'username' ? ' (2-64 karakter huruf/angka/._-)' : ' (format email tidak benar)') });
+        const kategoriMentah = String(data.kategori || '').trim();
+        const kategori = /^[a-z]+(,[a-z]+)*$/i.test(kategoriMentah) ? kategoriMentah : null;
+        const job = jobs.buat('osint', { target, jenis, kategori, langkah: 'memindai' });
+        jsonRes(res, 202, { pesan: 'Scan OSINT ' + jenis + ' "' + target + '" dimulai di latar belakang.', jobId: job.id });
+        jobs.jalankan(job, async () => {
+          const t0 = Date.now();
+          const deteksi = await cekUserScanner();
+          const scan = await jalankanScanOsint(target, jenis, { category: kategori, deteksi });
+          const teks = formatHasilOsint(scan.hasil, target, { maksBaris: 150 });
+          const unduhId = scan.fileJson ? daftarkanUnduhan(scan.fileJson, path.basename(scan.fileJson)) : null;
+          const hasil = {
+            teks, target, jenis, kategori,
+            modeBawaan: Boolean(scan.modeBawaan),
+            jumlah: Array.isArray(scan.hasil) ? scan.hasil.length : 0,
+            durasiDetik: Math.round((Date.now() - t0) / 1000),
+            fileJson: scan.fileJson || null,
+            ...infoUnduhan(unduhId)
+          };
+          log('[DASHBOARD] OSINT ' + jenis + ' ' + target + ' selesai: ' + hasil.jumlah + ' hasil');
+          return hasil;
+        });
+        return;
+      }
+      if (req.method === 'GET' && (url.pathname === '/api/job' || url.pathname.startsWith('/api/job/'))) {
+        let id = String(url.searchParams.get('id') || '');
+        if (url.pathname.startsWith('/api/job/')) {
+          try { id = decodeURIComponent(url.pathname.slice('/api/job/'.length)); }
+          catch (_) { return jsonRes(res, 400, { pesan: 'ID job tidak valid' }); }
+        }
+        const job = jobs.ambil(id);
+        if (!job) return jsonRes(res, 404, { pesan: 'Job tidak ditemukan' });
+        return jsonRes(res, 200, {
+          id: job.id, jenis: job.jenis, status: job.status, langkah: job.langkah || null,
+          dibuat: job.dibuat, mulai: job.mulai, selesai: job.selesai,
+          log: job.log.slice(-60), hasil: job.hasil, error: job.error
+        });
+      }
+
+      // ---------- Grup & aksi lama ----------
       if (req.method === 'POST' && url.pathname === '/grup') {
         const { form } = await bacaBody(req);
         const jid = String(form.get('jid') || '');
@@ -1062,7 +2687,12 @@ async function buatServerDashboard(opsi = {}) {
           const buat = typeof opsi.buatBackup === 'function' ? opsi.buatBackup : ((o = {}) => buatBackup(o));
           const hasil = await buat({});
           log('[DASHBOARD] Backup dibuat: ' + hasil.filePath);
-          return jsonRes(res, 200, { pesan: 'Backup selesai', filePath: hasil.filePath, jumlahBerkas: hasil.jumlahBerkas, ukuranByte: hasil.ukuranByte });
+          const unduhId = daftarkanUnduhan(hasil.filePath);
+          return jsonRes(res, 200, {
+            pesan: 'Backup selesai', filePath: hasil.filePath,
+            jumlahBerkas: hasil.jumlahBerkas, ukuranByte: hasil.ukuranByte,
+            ...infoUnduhan(unduhId)
+          });
         } catch (e) {
           return jsonRes(res, 500, { pesan: 'Backup gagal: ' + e.message });
         }
@@ -1079,6 +2709,15 @@ async function buatServerDashboard(opsi = {}) {
       return res.end();
     }
   });
+
+  const pembersih = setInterval(() => {
+    try { unggah.bersihkanLama(); } catch (_) {}
+    const batas = Date.now() - 24 * 60 * 60 * 1000;
+    for (const [id, v] of berkasHasil) if (v.waktu < batas) berkasHasil.delete(id);
+    bersihkanTertundaJarvis();
+  }, 60 * 60 * 1000);
+  if (typeof pembersih.unref === 'function') pembersih.unref();
+  server.on('close', () => clearInterval(pembersih));
 
   await new Promise((resolve, reject) => {
     server.once('error', reject);
