@@ -92,9 +92,19 @@ function buatPengelolaUpload(opsi = {}) {
       const bereskan = (err) => {
         if (selesai) return;
         selesai = true;
-        try { ws.destroy(); } catch (_) {}
-        try { fs.unlinkSync(tujuan); } catch (_) {}
-        reject(err);
+        let sudahBersih = false;
+        const bersihkan = () => {
+          if (sudahBersih) return;
+          sudahBersih = true;
+          try { fs.unlinkSync(tujuan); } catch (_) {}
+          reject(err);
+        };
+        // Tunggu stream benar-benar tertutup: createWriteStream membuka
+        // berkas secara asinkron, jadi unlink sebelum event close bisa
+        // meninggalkan berkas kosong saat open baru selesai.
+        if (ws.closed) return bersihkan();
+        ws.once('close', bersihkan);
+        try { ws.destroy(); } catch (_) { bersihkan(); }
       };
       req.on('data', (c) => {
         if (gagal) return;

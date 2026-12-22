@@ -438,7 +438,7 @@ button:disabled{opacity:.55;cursor:progress;transform:none}
       <span class="last" id="lastUpdate">Diperbarui: —</span>
       <button type="button" class="btn-ghost" id="btnRefresh" title="Segarkan status, QR, dan jadwal">↻ Segarkan</button>
       <button type="button" class="btn-ghost" id="btnTema" title="Ganti tema terang/gelap" aria-label="Ganti tema">🌙</button>
-      <a class="btn-ghost" href="https://www.instagram.com/susansucitaaa/" target="_blank" rel="noopener noreferrer">📷 @susansucitaaa</a>
+      <a class="btn-ghost" href="https://www.instagram.com/hsnn.2014/" target="_blank" rel="noopener noreferrer">📷 @hsnn.2014</a>
       <a class="btn-ghost" href="?${token ? 'token=' + encodeURIComponent(token) : ''}">↻ Muat ulang</a>
     </div>
   </div>
@@ -818,7 +818,7 @@ button:disabled{opacity:.55;cursor:progress;transform:none}
     <div>WA Bot Terminal • Dashboard lokal</div>
     <div class="footer-links">
       <span>Pembuat: <b>Husein761</b></span>
-      <a href="https://www.instagram.com/susansucitaaa/" target="_blank" rel="noopener noreferrer">Instagram @susansucitaaa</a>
+      <a href="https://www.instagram.com/hsnn.2014/" target="_blank" rel="noopener noreferrer">Instagram @hsnn.2014</a>
       <a href="https://github.com/Husein761/wa-bot-all-in-one" target="_blank" rel="noopener noreferrer">GitHub</a>
     </div>
   </div>

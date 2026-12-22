@@ -8,7 +8,7 @@ Bot WhatsApp berbasis Node.js + [Baileys](https://github.com/WhiskeySockets/Bail
 
 ## 👨‍💻 Pembuat
 - **Pembuat tools:** Husein761 — [github.com/Husein761](https://github.com/Husein761)
-- **Instagram:** [@susansucitaaa](https://www.instagram.com/susansucitaaa/) — https://www.instagram.com/susansucitaaa/
+- **Instagram:** [@hsnn.2014](https://www.instagram.com/hsnn.2014/) — https://www.instagram.com/hsnn.2014/
 
 ## ✨ Fitur
 

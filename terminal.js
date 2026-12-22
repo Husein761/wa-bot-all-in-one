@@ -237,7 +237,7 @@ function cetakHeader() {
   console.log(' Statistik      : pesan ' + stDasbor.pesan + ' • stiker ' + stDasbor.stiker + ' • video lirik ' + stDasbor.videoLirik + ' • downloader ' + stDasbor.downloader + ' • AI ' + stDasbor.ai + ' • games ' + stDasbor.games + ' • efek ' + stDasbor.mediaEfek + ' • broadcast ' + stDasbor.broadcast + ' • osint ' + stDasbor.osint + ' • error ' + stDasbor.error + ' (sejak start)');
   console.log(' Sistem         : grup terconfig ' + jmlGrupCfg + ' • RAM proses ' + (process.memoryUsage().rss / 1048576).toFixed(0) + ' MB • RAM sistem ' + ((os.totalmem() - os.freemem()) / 1073741824).toFixed(1) + '/' + (os.totalmem() / 1073741824).toFixed(1) + ' GB • loadavg ' + os.loadavg()[0].toFixed(2) + ' • uptime bot ' + Math.round(process.uptime()) + ' dtk');
   console.log(' Pembuat        : Husein761');
-  console.log(' Instagram      : https://www.instagram.com/susansucitaaa/');
+  console.log(' Instagram      : https://www.instagram.com/hsnn.2014/');
   console.log('----------------------------------------------------');
   if (!sudahTerhubungWA(statusBot)) {
     // Belum menghubungkan perangkat: hanya opsi yang tidak butuh WhatsApp.
