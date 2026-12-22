@@ -132,18 +132,18 @@ Konfigurasi sensitif (token Cloud API, API key AI, nomor owner, batas rate-limit
 cp .env.example .env
 ```
 
-`.env` sudah masuk `.gitignore` dan tidak pernah ter-commit. Variabel penting: `WA_CLOUD_PHONE_ID` + `WA_CLOUD_TOKEN` (bila keduanya terisi bot langsung ONLINE via Cloud API tanpa menu login), `OWNER_NUMBER` (nomor owner bot — khusus dia yang bisa `.bcgc`/jadwal broadcast, dan menerima log bot masuk/keluar grup & sesi logout ke chat pribadi), `WA_RATE_LIMIT_MS` (jeda perintah berat per pengguna, default 4000 — perintah `!s`/`!a`/`!vl`/`!tt`/`!ig`/`!yt`/`.ai` yang valid saja yang dihitung; `0` = mati), `GEMINI_API_KEY`/`OPENAI_API_KEY` (+ `GEMINI_MODEL`/`OPENAI_MODEL`), `YTDLP_PATH`/`DOWNLOADER_MAKS_MB`, `WA_BACKUP_OTOMATIS=1` (backup zip otomatis sekali saat start), `MODERATOR_NUMBERS` (staff premium tanpa rate limit; broadcast tetap owner), dan `WA_DASHBOARD`/`WA_DASHBOARD_PORT`/`WA_DASHBOARD_HOST`/`WA_DASHBOARD_TOKEN`/`WA_DASHBOARD_UPLOAD_MB` (batas unggahan dashboard per berkas, default 200 MB, maks 512 MB) untuk web dashboard — dashboard **nyala otomatis** di `127.0.0.1:3000` tiap bot start (isi `WA_DASHBOARD=0` untuk mematikannya; menu terminal [12] tetap bisa nyala/matikan manual; `npm run web` menjalankan dashboard standalone tanpa sesi WA). Buka `http://localhost:3000` di browser untuk mengelola bot. Bila `WA_DASHBOARD_HOST` dibuka ke `0.0.0.0`, `WA_DASHBOARD_TOKEN` wajib diisi (server menolak nyala tanpa token) lalu buka `http://<ip-server>:3000/?token=…`. TUI layar penuh otomatis (`tui_aplikasi.js`) dapat dimatikan dengan `WA_TUI=0` di `.env` (menu utama kembali ke mode baris biasa; menu `[4]` tetap bisa membuka TUI J.A.R.V.I.S mandiri di TTY).
+`.env` sudah masuk `.gitignore` dan tidak pernah ter-commit. Variabel penting: `WA_CLOUD_PHONE_ID` + `WA_CLOUD_TOKEN` (bila keduanya terisi bot langsung ONLINE via Cloud API tanpa menu login), `OWNER_NUMBER` (nomor owner bot — khusus dia yang bisa `.bcgc`/jadwal broadcast, dan menerima log bot masuk/keluar grup & sesi logout ke chat pribadi), `WA_RATE_LIMIT_MS` (jeda perintah berat per pengguna, default 4000 — perintah `!s`/`!a`/`!vl`/`!tt`/`!ig`/`!yt`/`.ai` yang valid saja yang dihitung; `0` = mati), `GEMINI_API_KEY`/`OPENAI_API_KEY` (+ `GEMINI_MODEL`/`OPENAI_MODEL`), `YTDLP_PATH`/`DOWNLOADER_MAKS_MB`, `WA_BACKUP_OTOMATIS=1` (backup zip otomatis sekali saat start), `MODERATOR_NUMBERS` (staff premium tanpa rate limit; broadcast tetap owner), dan `WA_DASHBOARD`/`WA_DASHBOARD_PORT`/`WA_DASHBOARD_HOST`/`WA_DASHBOARD_TOKEN`/`WA_DASHBOARD_ORIGIN`/`WA_DASHBOARD_UPLOAD_MB` (batas unggahan dashboard per berkas, default 200 MB, maks 512 MB) untuk web dashboard — dashboard **nyala otomatis** di `127.0.0.1:3000` tiap bot start (isi `WA_DASHBOARD=0` untuk mematikannya; menu terminal [12] tetap bisa nyala/matikan manual; `npm run web` menjalankan dashboard standalone tanpa sesi WA). Buka `http://localhost:3000` di browser untuk mengelola bot. Bila `WA_DASHBOARD_HOST` dibuka ke `0.0.0.0`, `WA_DASHBOARD_TOKEN` wajib diisi (server menolak nyala tanpa token) lalu buka `http://<ip-server>:3000/?token=…`. TUI layar penuh otomatis (`tui_aplikasi.js`) dapat dimatikan dengan `WA_TUI=0` di `.env` (menu utama kembali ke mode baris biasa; menu `[4]` tetap bisa membuka TUI J.A.R.V.I.S mandiri di TTY).
 
 ## 📱 APK Android (background service)
 
 Bot yang sama bisa berjalan **di dalam HP Android** lewat APK — bukan lewat Termux/server. Di dalam APK sudah terbundel runtime Node.js, lalu bot dijalankan oleh **Foreground Service**: bot tetap hidup di latar belakang (termasuk saat layar mati dan setelah aplikasi ditutup), ada notifikasi “WA Bot Terminal berjalan” selama bot aktif, dan bot menyala lagi **otomatis setelah HP reboot** bila terakhir ditekan **Mulai Bot**.
 
-> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.12.1-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.1-android1).
+> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.12.2-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.2-android1).
 
 ### Unduh & install (cara paling mudah, tanpa build)
 
 1. Buka halaman **[Releases](https://github.com/Husein761/wa-bot-all-in-one/releases)**.
-2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.12.1-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.1-android1) (±128 MB).
+2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.12.2-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.2-android1) (±128 MB).
 3. Ketuk file APK dari file manager → **Install**. Bila Android meminta izin “install dari sumber tak dikenal”, izinkan sekali untuk aplikasi file manager kamu (ini pengaturan standar Android untuk semua APK di luar Play Store).
 
 APK ini **universal — satu file untuk semua perangkat**:
@@ -168,7 +168,7 @@ adb install -r wa-bot-terminal.apk
 3. Setelah terhubung, tutup aplikasi — **bot tetap berjalan di latar belakang**. Berhentikan dari tombol **Stop** di aplikasi atau dari notifikasi yang sedang tampil.
 4. **Update ke versi baru cukup install menimpa** file APK baru — sesi WhatsApp & konfigurasi bot tidak hilang.
 
-APK **v1.12.1-android1** membundel bot v1.12.1 lengkap: J.A.R.V.I.S agen AI lokal, TUI terminal (desktop), serta dashboard web semua fitur terminal `[1]`–`[13]` + unggah/unduh berkas. Di HP, buka `http://127.0.0.1:3000` di browser untuk memakai dashboard saat bot berjalan.
+APK **v1.12.2-android1** membundel bot v1.12.2 lengkap: J.A.R.V.I.S agen AI lokal, TUI terminal (desktop), serta dashboard web semua fitur terminal `[1]`–`[13]` + unggah/unduh berkas. Di HP, buka `http://127.0.0.1:3000` di browser untuk memakai dashboard saat bot berjalan.
 
 ### Batasan v1
 
@@ -228,6 +228,10 @@ Terinspirasi [OpenJarvis](https://github.com/open-jarvis/OpenJarvis): **lokal du
 npm run check   # validasi sintaks semua file JS
 npm test        # unit test (node --test) + npm run check
 ```
+
+## 📝 Changelog — v1.12.2
+- **Perbaikan `403 Origin tidak dikenal (tolak POST lintas situs)` di dashboard (`dashboard.js`):** validasi origin kini mengenali `X-Forwarded-Host` dan header `Forwarded` (`host=...`) sehingga POST dari dashboard di balik reverse proxy/port forwarding (Host ditulis ulang) tidak lagi ditolak. Origin tetap harus cocok dengan Host/X-Forwarded-Host atau origin yang didaftarkan lewat `WA_DASHBOARD_ORIGIN` (pisah koma, mis. `https://domain-anda.example`); `Origin: null`, `Sec-Fetch-Site: cross-site`, dan origin asing tetap ditolak 403. Perlindungan token waktu-konstan, CSRF, batas body, dan escape XSS tidak berubah.
+- **APK Android `v1.12.2-android1`:** `versionCode` 10, `versionName` `1.12.2-android1`, dibangun ulang dengan perbaikan dashboard di atas (rilis: [`v1.12.2-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.2-android1), snapshot source build di tag tersebut). Tes: 143 test, 133 pass, 10 skip (butuh ffmpeg asli).
 
 ## 📝 Changelog — v1.12.1
 - **QR login WhatsApp diperkecil di terminal/TUI/APK log (`util.js`, `terminal.js`, `tui_aplikasi.js`):** render QR memakai karakter Braille 2×4 modul per sel (`renderQrBraille`) sehingga QR login hanya ±31 kolom × 16 baris (sekitar separuh lebar/tinggi dan seperempat luas tampilan lama ±63×33) — mendekati ukuran 5×5 cm di terminal standar dan langsung muat di layar penuh TUI. Mode TTY memakai ANSI latar putih + titik hitam agar kontras dan tetap mudah dipindai di tema gelap/terang; mode polos untuk log APK non-TTY memakai titik terang di latar gelap. Matriks QR diverifikasi ulang oleh tes terhadap `qrcode` sehingga tetap cocok dengan QR asli. QR login di dashboard web kini 5×5 cm.

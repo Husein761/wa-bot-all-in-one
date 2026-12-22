@@ -171,15 +171,59 @@ function tokenValid(req, url, token) {
 
 // Tolak POST lintas-origin (CSRF dari situs lain ke dashboard localhost yang
 // tanpa token): browser selalu mengirim Origin pada form/fetch lintas situs,
-// sedangkan curl/skrip lokal tidak. Origin yang host-nya bukan Host request
-// ini berarti halaman lain yang menembak dashboard.
-function asalLintasOrigin(req) {
+// sedangkan curl/skrip lokal tidak. Origin dianggap same-origin bila host-nya
+// sama dengan Host request, X-Forwarded-Host/Forwarded (reverse proxy/port
+// forwarding yang menulis ulang Host), atau origin yang didaftarkan eksplisit
+// lewat WA_DASHBOARD_ORIGIN. Header X-Forwarded-Host tidak bisa dipalsukan
+// form lintas situs (bukan simple request), dan preflight CORS tetap ditolak.
+function normalisasiHostHeader(nilai, protokol) {
+  let host = String(nilai || '').trim().toLowerCase();
+  if (!host) return '';
+  if (protokol === 'http:' && host.endsWith(':80')) host = host.slice(0, -3);
+  else if (protokol === 'https:' && host.endsWith(':443')) host = host.slice(0, -4);
+  return host;
+}
+function daftarHostPermintaan(req) {
+  const hosts = [];
+  const tambah = (v) => { if (v) hosts.push(String(v).trim()); };
+  tambah(req.headers.host);
+  const xfh = req.headers['x-forwarded-host'];
+  if (xfh) for (const h of String(xfh).split(',')) tambah(h);
+  const fwd = req.headers.forwarded;
+  if (fwd) {
+    for (const bagian of String(fwd).split(',')) {
+      const m = /(?:^|;)\s*host=("?)([^";]+)\1/i.exec(bagian);
+      if (m) tambah(m[2]);
+    }
+  }
+  return hosts.filter(Boolean);
+}
+function daftarOriginDiizinkan(nilai) {
+  const mentah = nilai === undefined ? process.env.WA_DASHBOARD_ORIGIN : nilai;
+  const daftar = Array.isArray(mentah) ? mentah : String(mentah || '').split(',');
+  return daftar.map((x) => {
+    try {
+      const u = new URL(String(x).trim());
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+      return u.origin.toLowerCase();
+    } catch (_) { return ''; }
+  }).filter(Boolean);
+}
+function asalLintasOrigin(req, originDiizinkan) {
   const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
   if (site === 'cross-site') return true;
   const origin = req.headers.origin;
   if (!origin) return false;
   if (origin === 'null') return true;
-  try { return new URL(origin).host !== (req.headers.host || ''); } catch (_) { return true; }
+  let u;
+  try { u = new URL(origin); } catch (_) { return true; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return true;
+  const hostOrigin = u.host.toLowerCase();
+  for (const host of daftarHostPermintaan(req)) {
+    if (normalisasiHostHeader(host, u.protocol) === hostOrigin) return false;
+  }
+  if (daftarOriginDiizinkan(originDiizinkan).includes(u.origin.toLowerCase())) return false;
+  return true;
 }
 
 function jidGrupValid(jid) {
@@ -1891,6 +1935,9 @@ async function buatServerDashboard(opsi = {}) {
   const log = opsi.log || console.log;
   const hostTerbuka = ['0.0.0.0', '::'].includes(String(host).trim());
   if (hostTerbuka && !token) throw new Error('WA_DASHBOARD_TOKEN wajib diisi bila WA_DASHBOARD_HOST=' + host + ' (dashboard bisa mengirim pesan & broadcast)');
+  const originDiizinkan = opsi.allowedOrigins !== undefined
+    ? daftarOriginDiizinkan(opsi.allowedOrigins)
+    : undefined;
   const opsiGrup = { sock: opsi.sock || null, getSock: opsi.getSock || null };
   const ambilSock = () => { try { return typeof opsi.getSock === 'function' ? opsi.getSock() : opsi.sock; } catch (_) { return null; } };
 
@@ -2000,7 +2047,7 @@ async function buatServerDashboard(opsi = {}) {
       if (!tokenValid(req, url, token)) {
         return teksRes(res, 401, '401 Unauthorized — sertakan ?token=… atau header x-dashboard-token');
       }
-      if (req.method !== 'GET' && req.method !== 'HEAD' && asalLintasOrigin(req)) {
+      if (req.method !== 'GET' && req.method !== 'HEAD' && asalLintasOrigin(req, originDiizinkan)) {
         return url.pathname.startsWith('/api/')
           ? jsonRes(res, 403, { pesan: '403 Origin tidak dikenal (tolak POST lintas situs)' })
           : teksRes(res, 403, '403 Origin tidak dikenal (tolak POST lintas situs)');

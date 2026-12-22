@@ -119,3 +119,58 @@ test('dashboard UI: jadwal tampil di markup dan daftar JSON', async (t) => {
   const daftar = await (await fetch(dasar + '/api/jadwal?token=ui-token')).json();
   assert.ok(daftar.some((j) => j.id === jadwal.id && j.jam === '08:15'));
 });
+
+test('dashboard UI: POST lewat reverse proxy diterima, origin asing & cross-site tetap 403', async (t) => {
+  const dash = await buatServerDashboard({
+    port: 0, host: '127.0.0.1', token: 'ui-token',
+    getState: () => ({ akun: '-', status: '-' }),
+    log: () => {}
+  });
+  t.after(() => dash.server.close());
+  const dasar = 'http://127.0.0.1:' + dash.port;
+  const kirim = (jam, headers = {}) => fetch(dasar + '/api/jadwal?token=ui-token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ jam, pesan: 'uji origin' })
+  });
+
+  assert.equal((await kirim('10:01', { Origin: 'http://127.0.0.1:' + dash.port })).status, 201, 'same-origin normal tetap jalan');
+  assert.equal((await kirim('10:02', {
+    Origin: 'https://publik.example', 'X-Forwarded-Host': 'publik.example'
+  })).status, 201, 'reverse proxy yang menulis ulang Host via X-Forwarded-Host diterima');
+  assert.equal((await kirim('10:03', {
+    Origin: 'https://publik.example', Forwarded: 'for=10.0.0.1;proto=https;host=publik.example'
+  })).status, 201, 'header Forwarded host juga dikenali');
+  assert.equal((await kirim('10:04', {
+    Origin: 'https://evil.example', 'X-Forwarded-Host': 'publik.example'
+  })).status, 403, 'origin asing tetap ditolak');
+  assert.equal((await kirim('10:05', {
+    Origin: 'http://127.0.0.1:' + dash.port, 'Sec-Fetch-Site': 'cross-site'
+  })).status, 403, 'sec-fetch-site cross-site tetap ditolak');
+
+  const lama = process.env.WA_DASHBOARD_ORIGIN;
+  process.env.WA_DASHBOARD_ORIGIN = 'https://env.example, http://env2.example:8080';
+  try {
+    assert.equal((await kirim('10:06', { Origin: 'https://env.example' })).status, 201, 'origin dari WA_DASHBOARD_ORIGIN diterima');
+    assert.equal((await kirim('10:07', { Origin: 'http://env2.example:8080' })).status, 201, 'origin kedua dari daftar diterima');
+    assert.equal((await kirim('10:08', {
+      Origin: 'https://env.example.evil.example', 'X-Forwarded-Host': 'publik.example'
+    })).status, 403, 'origin mirip tetap ditolak');
+  } finally {
+    if (lama === undefined) delete process.env.WA_DASHBOARD_ORIGIN;
+    else process.env.WA_DASHBOARD_ORIGIN = lama;
+  }
+
+  const dashIzin = await buatServerDashboard({
+    port: 0, host: '127.0.0.1', token: 'ui-token', allowedOrigins: 'https://app.example',
+    getState: () => ({ akun: '-', status: '-' }),
+    log: () => {}
+  });
+  t.after(() => dashIzin.server.close());
+  const lewatOpsi = await fetch('http://127.0.0.1:' + dashIzin.port + '/api/jadwal?token=ui-token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://app.example' },
+    body: JSON.stringify({ jam: '10:09', pesan: 'uji opsi' })
+  });
+  assert.equal(lewatOpsi.status, 201, 'opsi allowedOrigins server juga diterima');
+});
