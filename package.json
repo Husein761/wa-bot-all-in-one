@@ -1,6 +1,6 @@
 {
   "name": "wa-bot-terminal",
-  "version": "1.10.7",
+  "version": "1.10.8",
   "description": "Bot WhatsApp multifungsi berbasis Node.js (Baileys) dengan tampilan Terminal (CLI): kirim pesan, stiker, manajemen grup, asisten J.A.R.V.I.S, spam terkontrol, tools bonus tanpa API key, konsol ADB lokal untuk perangkat sendiri, dan video lirik otomatis OLED code 9:16 (dari terminal & chat WA !vl).",
   "main": "terminal.js",
   "scripts": {
@@ -11,11 +11,11 @@
     "test": "node --test test/ && npm run check"
   },
   "keywords": [],
-  "author": "Husein761 (https://github.com/Husein761) - Instagram: https://www.instagram.com/hsnn.2014/",
+  "author": "Husein761 (https://github.com/Husein761) - Instagram: https://www.instagram.com/susansucitaaa/",
   "license": "ISC",
   "type": "commonjs",
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.2",

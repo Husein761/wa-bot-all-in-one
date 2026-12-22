@@ -8,7 +8,7 @@ Bot WhatsApp berbasis Node.js + [Baileys](https://github.com/WhiskeySockets/Bail
 
 ## 👨‍💻 Pembuat
 - **Pembuat tools:** Husein761 — [github.com/Husein761](https://github.com/Husein761)
-- **Instagram:** [@hsnn.2014](https://www.instagram.com/hsnn.2014/) — https://www.instagram.com/hsnn.2014/
+- **Instagram:** [@susansucitaaa](https://www.instagram.com/susansucitaaa/) — https://www.instagram.com/susansucitaaa/
 
 ## ✨ Fitur
 
@@ -26,7 +26,7 @@ Bot WhatsApp berbasis Node.js + [Baileys](https://github.com/WhiskeySockets/Bail
 | **[9] ADB Console** | Kontrol perangkat **milik sendiri** lewat ADB resmi (`adb`): daftar perangkat authorized, info, screenshot, install APK, push/pull file, shell, uninstall paket, reboot. **Hanya dari terminal lokal** (tidak bisa dipicu lewat chat WA), perangkat harus mengaktifkan USB/WiFi debugging & mengetuk "Izinkan" di perangkat itu. Ini **bukan** RAT/APK implant — tidak ada APK yang dibuat/disuntikkan |
 | **[10] Video Lirik Otomatis** | Buat MP4 vertikal 9:16 bergaya "code lyric OLED" dari file audio lokal + lirik: latar hitam editor kode, header `async function Judul() {`, tiap baris lirik jadi panggilan kode `kata("…");` dengan keyword coral `#FF5C77` & string amber `#FFD166`, nomor baris, dan kursor ketik yang muncul sinkron waktu lirik (per kata atau per baris). Sumber lirik: file **.lrc**/.srt bertimestamp, file teks polos (dibagi rata berbobot panjang baris, bisa diberi jeda awal), ketik langsung di terminal, atau **transkrip otomatis whisper** bila binary `whisper` terinstall. Preset ukuran 720p/1080p (30/60 fps) sampai 2160×3840 60 fps ala tutorial. Hasil di `hasil_video/`. Render lokal via ffmpeg — tidak butuh API key/Gemini; dari WA pakai **`!vl`** ala stiker (caption/balas audio-video, atau dua langkah 5 menit). Render lewat **antrean FIFO** (satu per satu, tidak ditolak saat sibuk; maks 5 menunggu) |
 | **[11] Backup** | Ekspor `~/wa-sesi-pribadi` + `groups_config.json` (+ `.env` bila ada) ke satu `.zip` di `backup/` (wajib ketik `YA`; zip berisi kredensial sesi — simpan privat). Bisa juga `npm run backup`, atau otomatis saat start dengan `WA_BACKUP_OTOMATIS=1` di `.env` |
-| **[12] Web Dashboard** | Kelola bot dari browser di `http://localhost:3000` — **nyala otomatis tiap bot start** (menu [12] untuk nyala/matikan; `WA_DASHBOARD=0` di `.env` untuk mematikannya permanen, `npm run web` untuk dashboard standalone): statistik & QR login, **kirim pesan**, **semua pengaturan grup** (toggle anti-/kick per fitur, max warn, badwords, welcome/leave, masa expired, auto-approve, AI auto), **broadcast + jadwal harian**, dan **backup** |
+| **[12] Web Dashboard** | Kelola bot dari browser di `http://localhost:3000` — **nyala otomatis tiap bot start** (menu [12] untuk nyala/matikan; `WA_DASHBOARD=0` di `.env` untuk mematikannya permanen, `npm run web` untuk dashboard standalone): statistik & QR login (auto-refresh), **kirim pesan**, **semua pengaturan grup** (toggle anti-/kick per fitur, max warn, badwords, welcome/leave, masa expired, auto-approve, AI auto) dengan pencarian/filter & simpan tanpa reload, **broadcast + jadwal harian**, **backup**, tema terang/gelap, toast, dan dialog konfirmasi (v1.10.8) |
 | **[13] OSINT Scanner** | Scan username/email di 2.500+ platform via `user-scanner` (Python, opsional); tanpa itu memakai scanner bawaan JS ±45 platform utama (jalan juga di APK) |
 
 ### Perintah di Chat WhatsApp
@@ -82,7 +82,7 @@ Ketik **`.menu`** di grup atau di chat pribadi ke nomor bot untuk daftar lengkap
 > Tangkapan layar memakai data contoh (akun, grup, dan statistik demo) — bukan nomor/grup asli.
 
 ## 📋 Persyaratan
-- Node.js 18+
+- Node.js 20+ (Baileys 7.x mensyaratkan Node 20+)
 - **ffmpeg** terinstall (untuk stiker) — Linux: `sudo apt install -y ffmpeg`, Termux: `pkg install -y ffmpeg`
 - **adb** (opsional, hanya untuk menu **[9] ADB Console**) — Linux: `sudo apt install -y adb`, Termux: `pkg install android-tools`, atau pakai platform-tools resmi & set env `ADB_PATH`
 - **whisper** (opsional, hanya untuk sumber lirik "transkrip otomatis" di menu **[10]** / chat `!videolirik` tanpa lirik) — `pip install openai-whisper`; model default `small` (ganti via env `WHISPER_MODEL`, binary lain via `WHISPER_PATH`). Tanpa whisper tetap bisa memakai file LRC/SRT/teks
@@ -212,6 +212,12 @@ Bot yang diaktifkan per-grup (`is_allowed`) akan: memoderasi pelanggaran yang ak
 npm run check   # validasi sintaks semua file JS
 npm test        # unit test (node --test) + npm run check
 ```
+
+## 📝 Changelog — v1.10.8
+- **Tampilan dashboard diperbarui (`dashboard.js`):** mempertahankan redesain topbar/kartu/panel existing, lalu ditambah tombol **Segarkan**, **tema terang/gelap** (tersimpan di `localStorage`, tanpa flash saat load), **QR auto-refresh 30 dtk** lewat endpoint baru `GET /api/qr` (sebelumnya harus muat ulang manual), status + statistik + Loadavg diperbarui otomatis tiap 15 dtk, notifikasi **toast**, **dialog konfirmasi** untuk broadcast & hapus jadwal, tombol dinonaktifkan saat proses berjalan, pencarian/filter grup (Semua/Aktif/Nonaktif), buka/tutup semua pengaturan grup, serta toggle cepat & simpan pengaturan grup lewat API tanpa reload halaman (form POST tetap tersedia sebagai fallback tanpa JS). Markup memakai landmark semantik, `role="status"`/`aria-live`, `:focus-visible`, dan ikon SVG inline — tanpa CDN/dependensi front-end. Tangkapan layar README (`docs/gambar/dashboard.png` & `dashboard-grup.png`) ikut diperbarui dengan data demo.
+- **Perbaikan bug dashboard:** favicon tidak lagi memicu error 401 di konsol browser (`/favicon.ico` → 204 + ikon inline); daftar jadwal tidak lagi hilang setelah ditambah/hapus dari UI; statistik dan Loadavg ikut terbarui (dulu hanya sebagian baris status); endpoint grup kini hanya menerima JID `@g.us` (menolak `@lid`/JID asal-asalan masuk `groups_config.json`); cek CSRF menolak `Origin: null` dan `Sec-Fetch-Site: cross-site`; halaman mengirim `Referrer-Policy: no-referrer` agar token di URL tidak bocor lewat Referer. Semua perlindungan lama (token waktu-konstan, escape token di `<script>`, batas body 413, kunci kirim/broadcast ganda, verifikasi admin grup) tetap.
+- **Keamanan kredensial (`terminal.js`):** `api_config.json` untuk WhatsApp Cloud API kini ditulis dengan mode `0600` (hanya pemilik dapat membaca) dan izin file lama dirapikan saat disimpan ulang — token tidak lagi dunia-baca dengan umask default.
+- **Paket & persyaratan:** versi `1.10.8`; `engines.node` dan README diselaraskan ke Node 20+ sesuai kebutuhan Baileys 7.2.4. Tes regresi baru untuk favicon, `/api/qr`, metadata/filter kartu grup, validasi JID, simpan-penuh via API, dan jadwal (`test/dashboard-ui.test.js`) — total 112 test: 102 pass, 10 skip (butuh ffmpeg yang tidak tersedia di environment ini).
 
 ## 📝 Changelog — v1.10.7
 - **Banjir log "Bad MAC" diredam (`util.js`):** bila kunci sesi Signal satu pengirim tidak sinkron dengan kunci di HP-nya (mis. WA pengirim diinstall ulang/ganti perangkat), pesan masuknya gagal didekripsi dan libsignal menumpahkan `Failed to decrypt message with any known session...` + `Session error: ... Bad MAC` beserta stack trace ke `console.error` untuk SETIAP pesan — menenggelamkan menu & tools terminal. Kini baris Bad MAC disaring `hasilSaringBadMac()` di filter log libsignal maupun antrian log prompt: maks 1 baris peringatan per 5 menit berisi cara memperbaikinya (hentikan bot, hapus file `session-<id>_*.json`/`identity-key-<id>_*.json`/`sender-key-*--<id>_*.json` pengirim tsb dari folder sesi akun, jalankan lagi — `creds.json` tidak disentuh sehingga tidak perlu pairing ulang), sisanya ditelan termasuk argumen stack trace-nya. Filter log kini juga mencakup `console.error`.
