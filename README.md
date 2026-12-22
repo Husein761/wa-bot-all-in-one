@@ -138,12 +138,12 @@ cp .env.example .env
 
 Bot yang sama bisa berjalan **di dalam HP Android** lewat APK — bukan lewat Termux/server. Di dalam APK sudah terbundel runtime Node.js, lalu bot dijalankan oleh **Foreground Service**: bot tetap hidup di latar belakang (termasuk saat layar mati dan setelah aplikasi ditutup), ada notifikasi “WA Bot Terminal berjalan” selama bot aktif, dan bot menyala lagi **otomatis setelah HP reboot** bila terakhir ditekan **Mulai Bot**.
 
-> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.12.0-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.0-android1).
+> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.12.1-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.1-android1).
 
 ### Unduh & install (cara paling mudah, tanpa build)
 
 1. Buka halaman **[Releases](https://github.com/Husein761/wa-bot-all-in-one/releases)**.
-2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.12.0-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.0-android1) (±136 MB).
+2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.12.1-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.1-android1) (±128 MB).
 3. Ketuk file APK dari file manager → **Install**. Bila Android meminta izin “install dari sumber tak dikenal”, izinkan sekali untuk aplikasi file manager kamu (ini pengaturan standar Android untuk semua APK di luar Play Store).
 
 APK ini **universal — satu file untuk semua perangkat**:
@@ -168,7 +168,7 @@ adb install -r wa-bot-terminal.apk
 3. Setelah terhubung, tutup aplikasi — **bot tetap berjalan di latar belakang**. Berhentikan dari tombol **Stop** di aplikasi atau dari notifikasi yang sedang tampil.
 4. **Update ke versi baru cukup install menimpa** file APK baru — sesi WhatsApp & konfigurasi bot tidak hilang.
 
-APK **v1.12.0-android1** membundel bot v1.12.0 lengkap: J.A.R.V.I.S agen AI lokal, TUI terminal (desktop), serta dashboard web semua fitur terminal `[1]`–`[13]` + unggah/unduh berkas. Di HP, buka `http://127.0.0.1:3000` di browser untuk memakai dashboard saat bot berjalan.
+APK **v1.12.1-android1** membundel bot v1.12.1 lengkap: J.A.R.V.I.S agen AI lokal, TUI terminal (desktop), serta dashboard web semua fitur terminal `[1]`–`[13]` + unggah/unduh berkas. Di HP, buka `http://127.0.0.1:3000` di browser untuk memakai dashboard saat bot berjalan.
 
 ### Batasan v1
 
@@ -228,6 +228,12 @@ Terinspirasi [OpenJarvis](https://github.com/open-jarvis/OpenJarvis): **lokal du
 npm run check   # validasi sintaks semua file JS
 npm test        # unit test (node --test) + npm run check
 ```
+
+## 📝 Changelog — v1.12.1
+- **QR login WhatsApp diperkecil di terminal/TUI/APK log (`util.js`, `terminal.js`, `tui_aplikasi.js`):** render QR memakai karakter Braille 2×4 modul per sel (`renderQrBraille`) sehingga QR login hanya ±31 kolom × 16 baris (sekitar separuh lebar/tinggi dan seperempat luas tampilan lama ±63×33) — mendekati ukuran 5×5 cm di terminal standar dan langsung muat di layar penuh TUI. Mode TTY memakai ANSI latar putih + titik hitam agar kontras dan tetap mudah dipindai di tema gelap/terang; mode polos untuk log APK non-TTY memakai titik terang di latar gelap. Matriks QR diverifikasi ulang oleh tes terhadap `qrcode` sehingga tetap cocok dengan QR asli. QR login di dashboard web kini 5×5 cm.
+- **Link Instagram** di `README.md`, `package.json`, `terminal.js`, dan `dashboard.js` diperbarui ke **https://www.instagram.com/hsnn.2014/** (`@hsnn.2014`).
+- **Perbaikan race pembersihan unggahan gagal (`dashboard_fitur.js`):** unlink berkas temp menunggu stream tertutup sehingga unggahan chunked yang melebihi batas tidak meninggalkan berkas kosong.
+- **APK Android `v1.12.1-android1`:** `versionCode` 9, `versionName` `1.12.1-android1`, dibangun ulang dengan seluruh perubahan di atas (rilis: [`v1.12.1-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.1-android1), snapshot source build di tag tersebut). Tes: 142 test, 132 pass, 10 skip (butuh ffmpeg asli).
 
 ## 📝 Changelog — v1.12.0
 - **Semua fitur terminal kini tersedia di browser (`dashboard.js`, `dashboard_fitur.js`, `terminal.js`):** dashboard web memuat panel lengkap untuk seluruh menu `[1]`–`[13]` — kirim pesan (Baileys/Cloud API), status & info stiker/ffmpeg/yt-dlp/AI, manajemen grup bot-admin seperti sebelumnya, **J.A.R.V.I.S** (chat agen lokal + dialog persetujuan aksi berisiko yang dijalankan penuh setelah disetujui), **spam terkontrol** (mulai di latar belakang, status live tiap 5 dtk, tombol stop semua), **manajemen akun WhatsApp** (daftar akun + status login, ganti, tambah/beralih, hapus dengan konfirmasi nama, hubungkan perangkat via QR / pairing code / Cloud API; kode pairing ikut tampil di panel QR), **tools bonus** (waktu, ping, Base64, terjemahan, konversi, fakta, quote, info IP, wiki, cuaca, hitung, joke), **ADB console** (status perangkat, info, screenshot, install APK, push/pull, shell, uninstall, reboot), **video lirik** (unggah audio + sumber lirik LRC/SRT/teks/ketik/whisper, gaya & preset ukuran, render latar + log progres + unduh MP4), **OSINT scanner** (scan username/email latar belakang, daftar modul, unduh JSON), **backup** dengan tautan unduh `.zip`, **status fitur**, dan tombol **matikan dashboard** dari browser. Navigasi cepat antar-panel, tema terang/gelap tetap ada.

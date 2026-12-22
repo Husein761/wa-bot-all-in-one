@@ -10,7 +10,7 @@ process.env.WA_GROUPS_CONFIG = path.join(os.tmpdir(), 'wa-bot-test-groups-' + pr
 process.env.WA_RATE_LIMIT_MS = '0';
 try { fs.unlinkSync(process.env.WA_GROUPS_CONFIG); } catch (_) {}
 
-const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, hasilSaringBadMac, resetPeringatanBadMac, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, pengirimAdalahOwner, jidOwner, peranPengguna, punyaAksesPremium, normJid, nomorDariJid, tanggalYmdValid, ambilHttp, kunciPenggunaDariPesan } = require('../util');
+const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, hasilSaringBadMac, resetPeringatanBadMac, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, pengirimAdalahOwner, jidOwner, peranPengguna, punyaAksesPremium, normJid, nomorDariJid, tanggalYmdValid, ambilHttp, kunciPenggunaDariPesan, renderQrBraille } = require('../util');
 const { uraiEnv, muatEnv } = require('../env');
 const { kirimPesanAman } = require('../opsi1_pesan');
 const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
@@ -2347,4 +2347,59 @@ test('backup: dua backup pada detik yang sama tidak saling menimpa', async () =>
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('QR terminal ringkas: Braille 2x4 lebih kecil dan matriks tetap sesuai QR asli', () => {
+  const teks = '2@' + 'a'.repeat(180) + ',1';
+  const QRCode = require('qrcode');
+  const qr = QRCode.create(teks, { errorCorrectionLevel: 'L' });
+  const ukuran = qr.modules.size;
+  const margin = 4;
+  const total = ukuran + margin * 2;
+
+  const polos = renderQrBraille(teks, { ansi: false, margin });
+  const baris = polos.split('\n');
+  const lebar = Math.ceil(total / 2);
+  assert.equal(baris.length, Math.ceil(total / 4));
+  assert.ok(lebar <= 31, 'QR login harus sekitar 31 kolom, bukan ~63 kolom: ' + lebar);
+  assert.ok(baris.length <= 16, 'QR login harus sekitar 16 baris, bukan ~33 baris: ' + baris.length);
+
+  // Rekonstruksi modul dari sel Braille: mode polos memakai titik untuk modul
+  // terang, sehingga celah gelap = modul gelap.
+  const bitPosisi = [
+    [0, 0, 0x01], [0, 1, 0x02], [0, 2, 0x04], [0, 3, 0x40],
+    [1, 0, 0x08], [1, 1, 0x10], [1, 2, 0x20], [1, 3, 0x80]
+  ];
+  for (let y = 0; y < baris.length; y++) {
+    const sel = [...baris[y]];
+    assert.equal(sel.length, lebar);
+    for (let x = 0; x < lebar; x++) {
+      const kode = sel[x] === ' ' ? 0 : sel[x].codePointAt(0) - 0x2800;
+      for (const [dx, dy, mask] of bitPosisi) {
+        const r = y * 4 + dy;
+        const c = x * 2 + dx;
+        if (r >= total || c >= total) continue;
+        const titik = Boolean(kode & mask);
+        const rr = r - margin;
+        const cc = c - margin;
+        const diDalam = rr >= 0 && cc >= 0 && rr < ukuran && cc < ukuran;
+        const gelapHarapan = diDalam ? Boolean(qr.modules.get(rr, cc)) : false;
+        assert.equal(titik, !gelapHarapan, `modul QR (${rr},${cc}) tidak cocok`);
+      }
+    }
+  }
+
+  const berwarna = renderQrBraille(teks, { ansi: true, margin }).split('\n');
+  assert.equal(berwarna.length, baris.length);
+  for (const b of berwarna) {
+    assert.match(b, /^\x1b\[30;47m.*\x1b\[0m$/);
+    const polosBaris = b.replace(/\x1b\[[0-9;]*m/g, '');
+    assert.equal([...polosBaris].length, lebar);
+  }
+});
+
+test('tui aplikasi: menggambar QR Braille berwarna tetap satu blok tanpa terbungkus', () => {
+  const { bungkusLog } = require('../tui_aplikasi');
+  const qr = renderQrBraille('2@contoh-qr-login', { ansi: true });
+  assert.deepEqual(bungkusLog(qr, 40), qr.split('\n'));
 });

@@ -421,4 +421,51 @@ async function probeBinary(file, args = ['--version'], opsi = {}) {
   try { return await jalankanBinary(file, args, opsi); } catch (_) { return null; }
 }
 
-module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, hasilSaringBadMac, resetPeringatanBadMac, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner, daftarModerator, nomorPengirim, peranPengguna, punyaAksesPremium, normJid, nomorDariJid, tanggalYmdValid, ambilHttp, jalankanBinary, probeBinary };
+// --- QR terminal ringkas (Braille 2x4 modul per sel) ------------------------
+// qrcode-terminal "small" masih memakai 1 modul per kolom / 2 baris per baris
+// teks sehingga QR login WhatsApp besar (~63 kolom x 33 baris). Dengan
+// Braille, satu sel menampung 2x4 modul: QR jadi ~31 kolom x 16 baris
+// (sekitar separuh lebar & tinggi, dekat 5x5 cm di terminal standar).
+// Mode ANSI memaksa latar putih + titik hitam (aman untuk tema gelap/terang);
+// mode polos (mis. log APK non-TTY) memakai titik terang untuk modul terang
+// di atas latar gelap.
+function renderQrBraille(teks, opsi = {}) {
+  const QRCode = require('qrcode');
+  const qr = QRCode.create(String(teks == null ? '' : teks), { errorCorrectionLevel: 'L' });
+  const ukuran = qr.modules.size;
+  const margin = Number.isFinite(Number(opsi.margin)) ? Math.max(0, Math.floor(Number(opsi.margin))) : 4;
+  const total = ukuran + margin * 2;
+  const ansi = opsi.ansi !== undefined
+    ? Boolean(opsi.ansi)
+    : Boolean(process.stdout.isTTY && process.env.TERM !== 'dumb' && process.env.WA_BOT_HEADLESS !== '1');
+  // Urutan bit Braille: kiri atas ke bawah lalu kanan atas ke bawah.
+  const posisi = [
+    [0, 0, 0x01], [0, 1, 0x02], [0, 2, 0x04], [0, 3, 0x40],
+    [1, 0, 0x08], [1, 1, 0x10], [1, 2, 0x20], [1, 3, 0x80]
+  ];
+  const gelap = (r, c) => {
+    const rr = r - margin;
+    const cc = c - margin;
+    if (rr < 0 || cc < 0 || rr >= ukuran || cc >= ukuran) return false;
+    return Boolean(qr.modules.get(rr, cc));
+  };
+  const baris = [];
+  for (let y = 0; y < Math.ceil(total / 4); y++) {
+    let isi = '';
+    for (let x = 0; x < Math.ceil(total / 2); x++) {
+      let bit = 0;
+      for (const [dx, dy, mask] of posisi) {
+        const r = y * 4 + dy;
+        const c = x * 2 + dx;
+        const modulGelap = (r < total && c < total) ? gelap(r, c) : false;
+        const titik = ansi ? modulGelap : !modulGelap;
+        if (titik) bit |= mask;
+      }
+      isi += bit === 0 ? ' ' : String.fromCharCode(0x2800 + bit);
+    }
+    baris.push(ansi ? '\x1b[30;47m' + isi + '\x1b[0m' : isi);
+  }
+  return baris.join('\n');
+}
+
+module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, hasilSaringBadMac, resetPeringatanBadMac, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner, daftarModerator, nomorPengirim, peranPengguna, punyaAksesPremium, normJid, nomorDariJid, tanggalYmdValid, ambilHttp, jalankanBinary, probeBinary, renderQrBraille };

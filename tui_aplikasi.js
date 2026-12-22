@@ -12,7 +12,7 @@ const {
 
 const PROMPT_DEFAULT = '❯ ';
 const MAX_ENTRI = 500;
-const QR_RE = /[█▀▄]/;
+const QR_RE = /[█▀▄\u2800-\u28FF]/;
 const ANSI_DI_AWAL_RE = /^\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|[@-Z\\-_])/;
 
 function jamSekarang() {

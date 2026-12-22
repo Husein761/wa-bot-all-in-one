@@ -4,7 +4,6 @@ require('./env').muatEnv();
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, Browsers } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const readline = require('readline');
-const qrcode = require('qrcode-terminal');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -31,7 +30,7 @@ const { buatServerDashboard } = require('./dashboard');
 const { jalankanMonitor } = require('./opsi19_monitor');
 const { execFile } = require('child_process');
 const { cekUserScanner, jalankanScanOsint, formatHasilOsint, validasiUsername, validasiEmail, TEKS_TANPA_SCANNER } = require('./opsi20_osint');
-const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, ambilStatistik, ambilHttp, tanggalYmdValid } = require('./util');
+const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, ambilStatistik, ambilHttp, tanggalYmdValid, renderQrBraille } = require('./util');
 
 // Redam log rutin libsignal ("Closing session" per sesi Signal) yang mengotori terminal.
 pasangFilterLogLibsignal();
@@ -1449,7 +1448,7 @@ if (qr) qrTerbaru = qr;
 if (qr && perluLoginBaru) {
 if (metodeLogin === '1') {
 console.log('\n📷 Scan QR Code untuk akun [' + akunAktif + ']:\n');
-qrcode.generate(qr, { small: true });
+console.log(renderQrBraille(qr));
 } else if (metodeLogin === '2' && nomorPairing && !sudahMintaKode) {
 sudahMintaKode = true;
 setTimeout(async () => {
