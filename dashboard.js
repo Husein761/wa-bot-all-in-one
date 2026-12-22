@@ -355,7 +355,7 @@ summary:hover{color:#7ee8a8}
 .jadwal-pesan{flex:1;color:var(--muted2);font-size:13px;min-width:120px;word-break:break-word}
 .empty-state{padding:14px 4px;list-style:none}
 .qr-wrap{display:inline-block;background:#fff;padding:10px;border-radius:14px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
-.qr-wrap img{display:block;width:220px;height:220px}
+.qr-wrap img{display:block;width:5cm;height:5cm;max-width:100%;object-fit:contain}
 .note{font-size:12px;color:var(--muted);margin-top:10px;line-height:1.6}
 .footer{margin-top:34px;padding:18px 6px 0;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:12px}
 .footer-links{display:flex;gap:14px;flex-wrap:wrap}
@@ -480,7 +480,7 @@ button:disabled{opacity:.55;cursor:progress;transform:none}
       <p class="sub">Scan dari WhatsApp → Perangkat Tertaut bila bot meminta login baru.</p>
     </div>
     <div class="panelbox">
-      <div class="qr-wrap" id="qrBox"${state.qrDataUrl ? '' : ' hidden'}><img id="qrImg" src="${state.qrDataUrl}" alt="QR login WhatsApp" width="220"></div>
+      <div class="qr-wrap" id="qrBox"${state.qrDataUrl ? '' : ' hidden'}><img id="qrImg" src="${state.qrDataUrl}" alt="QR login WhatsApp" width="189" height="189"></div>
       <div class="callout" id="qrKosong"${state.qrDataUrl ? ' hidden' : ''}>Belum ada QR aktif — bot sudah login, atau belum meminta tautan baru.</div>
       <div class="callout" id="pairingBox"${state.kodePairing ? '' : ' hidden'} style="margin-top:10px">🔑 Kode pairing: <b class="mono" id="kodePairing">${escHtml(state.kodePairing || '-')}</b></div>
       <p class="note">QR dan kode pairing diperbarui otomatis tiap 30 detik selama halaman ini terbuka.</p>
