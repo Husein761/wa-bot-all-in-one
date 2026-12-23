@@ -759,7 +759,7 @@ button:disabled{opacity:.55;cursor:progress;transform:none}
   <div class="section" id="video">
     <div class="section-head">
       <h2><span class="sec-icon">🎬</span> Video Lirik Otomatis</h2>
-      <p class="sub">Setara menu terminal [10]: unggah audio + lirik (LRC/SRT/teks/ketik/whisper), render MP4 9:16 gaya OLED code lyric.</p>
+      <p class="sub">Cukup unggah lagu (audio/video): lirik ditranskripsi otomatis via whisper, lalu dirender jadi MP4 9:16 gaya OLED code lyric.</p>
     </div>
     <div class="panel-grid">
       <div class="panelbox">
@@ -772,17 +772,7 @@ button:disabled{opacity:.55;cursor:progress;transform:none}
         <form id="formVideo">
           <label>Berkas Audio / Video (mp3/wav/ogg/m4a/mp4…)<input type="file" id="videoAudio" name="audio" accept="audio/*,video/*" required></label>
           <label>Judul Lagu (kosong = nama berkas)<input name="judul" id="videoJudul" maxlength="100" placeholder="Judul Lagu"></label>
-          <label>Sumber Lirik<select name="sumber" id="videoSumber">
-            <option value="lrc">File .lrc (bertimestamp)</option>
-            <option value="srt">File .srt</option>
-            <option value="teks">File teks polos</option>
-            <option value="ketik">Ketik lirik langsung</option>
-            <option value="whisper">Transkrip otomatis (whisper)</option>
-          </select></label>
-          <label id="wrapVideoLirikFile">Berkas Lirik (.lrc/.srt/.txt)<input type="file" id="videoLirik" accept=".lrc,.srt,.txt,text/plain"></label>
-          <label id="wrapVideoLirikTeks" hidden>Baris Lirik<textarea name="lirikTeks" id="videoLirikTeks" rows="4" placeholder="Baris lirik pertama&#10;Baris lirik kedua"></textarea></label>
           <div class="field-row">
-            <label id="wrapVideoJeda" hidden>Jeda awal (detik)<input name="jeda" type="number" step="0.1" min="0" value="0"></label>
             <label>Gaya<select name="gaya"><option value="kata">Per kata</option><option value="baris">Per baris</option></select></label>
             <label>Ukuran<select name="ukuran">
               <option value="1">1080x1920 30fps</option>
@@ -793,7 +783,7 @@ button:disabled{opacity:.55;cursor:progress;transform:none}
           </div>
           <button type="submit">Render Video Lirik</button>
         </form>
-        <p class="note">Berkas diunggah ke folder temp dashboard dan dibersihkan otomatis setelah 24 jam. Render memakai antrean FIFO agar tidak membebani server.</p>
+        <p class="note">Tanpa perlu unggah file lirik: lirik dideteksi otomatis dari audio memakai <code>whisper</code> (pastikan badge ✅ whisper ada di panel Status Render). Berkas diunggah ke folder temp dashboard dan dibersihkan otomatis setelah 24 jam. Render memakai antrean FIFO agar tidak membebani server.</p>
         <div class="hasil" role="status" aria-live="polite" id="hasilVideo"></div>
         <div class="progres" id="progresVideo" hidden><span id="progresVideoBar"></span></div>
         <div class="log-job" id="logVideo"></div>
@@ -1734,20 +1724,6 @@ const btnMuatVideo = el('btnMuatVideo');
 if (btnMuatVideo) btnMuatVideo.addEventListener('click', async function() {
   await sibuk(btnMuatVideo, async function() { await muatVideoStatus(); });
 });
-const videoSumber = el('videoSumber');
-function aturFieldVideo() {
-  const s = videoSumber ? videoSumber.value : 'lrc';
-  const butuhFile = ['lrc', 'srt', 'teks'].includes(s);
-  const butuhTeks = s === 'ketik';
-  const butuhJeda = s === 'teks' || s === 'ketik';
-  const wF = el('wrapVideoLirikFile'), wT = el('wrapVideoLirikTeks'), wJ = el('wrapVideoJeda');
-  if (wF) wF.hidden = !butuhFile;
-  if (wT) wT.hidden = !butuhTeks;
-  if (wJ) wJ.hidden = !butuhJeda;
-  const fi = el('videoLirik');
-  if (fi) fi.required = butuhFile;
-}
-if (videoSumber) { videoSumber.addEventListener('change', aturFieldVideo); aturFieldVideo(); }
 const formVideo = el('formVideo');
 if (formVideo) formVideo.addEventListener('submit', async function(e) {
   e.preventDefault();
@@ -1755,13 +1731,7 @@ if (formVideo) formVideo.addEventListener('submit', async function(e) {
   const audioInput = el('videoAudio');
   const fileAudio = audioInput && audioInput.files && audioInput.files[0] ? audioInput.files[0] : null;
   if (!fileAudio) { isi('hasilVideo', 'Pilih berkas audio/video dulu.', true); return; }
-  const sumber = String(f.get('sumber') || 'lrc');
-  const lirikInput = el('videoLirik');
-  const fileLirik = lirikInput && lirikInput.files && lirikInput.files[0] ? lirikInput.files[0] : null;
-  const lirikTeks = String(f.get('lirikTeks') || '').trim();
-  if (['lrc', 'srt', 'teks'].includes(sumber) && !fileLirik) { isi('hasilVideo', 'Pilih berkas lirik dulu.', true); return; }
-  if (sumber === 'ketik' && !lirikTeks) { isi('hasilVideo', 'Teks lirik wajib diisi.', true); return; }
-  if (!(await konfirmasi('Render video lirik', 'Render video lirik dari ' + fileAudio.name + '? Proses berjalan di latar belakang dan bisa memakan waktu.'))) return;
+  if (!(await konfirmasi('Render video lirik', 'Render video lirik dari ' + fileAudio.name + '? Lirik ditranskripsi otomatis (whisper) dan proses berjalan di latar belakang.'))) return;
   const tombol = e.target.querySelector('button[type="submit"]');
   await sibuk(tombol, async function() {
     try {
@@ -1772,21 +1742,11 @@ if (formVideo) formVideo.addEventListener('submit', async function(e) {
         setProgres('progresVideo', 'progresVideoBar', p);
         isi('hasilVideo', 'Mengunggah audio… ' + p + '%');
       });
-      let uploadIdLirik = null;
-      if (['lrc', 'srt', 'teks'].includes(sumber)) {
-        isi('hasilVideo', 'Mengunggah berkas lirik…');
-        const upLirik = await unggahBerkas(fileLirik, 'lirik', function(p) {
-          setProgres('progresVideo', 'progresVideoBar', p);
-          isi('hasilVideo', 'Mengunggah berkas lirik… ' + p + '%');
-        });
-        uploadIdLirik = upLirik.id;
-      }
       setProgres('progresVideo', 'progresVideoBar', null);
-      isi('hasilVideo', 'Memulai render…');
+      isi('hasilVideo', 'Memulai transkripsi & render…');
       const r = await api('/api/video/render', {
-        uploadIdAudio: upAudio.id, uploadIdLirik: uploadIdLirik,
-        judul: String(f.get('judul') || '').trim(), sumber: sumber,
-        lirikTeks: lirikTeks, jeda: String(f.get('jeda') || '0'),
+        uploadIdAudio: upAudio.id,
+        judul: String(f.get('judul') || '').trim(),
         gaya: String(f.get('gaya') || 'kata'), ukuran: String(f.get('ukuran') || '1')
       });
       isi('hasilVideo', r.pesan || 'Render dimulai.');
@@ -2530,7 +2490,10 @@ async function buatServerDashboard(opsi = {}) {
         const entriAudio = unggah.ambil(String(data.uploadIdAudio || ''));
         if (!entriAudio) return jsonRes(res, 400, { pesan: 'Unggah berkas audio terlebih dahulu' });
         if (entriAudio.jenis !== 'audio') return jsonRes(res, 400, { pesan: 'Berkas audio harus diunggah dengan jenis audio' });
-        const sumber = String(data.sumber || 'lrc').toLowerCase();
+        // Default utama dashboard: cukup unggah lagu, lirik ditranskripsi
+        // otomatis via whisper. Sumber manual (lrc/srt/teks/ketik) tetap
+        // didukung untuk kompatibilitas API.
+        const sumber = String(data.sumber || 'whisper').toLowerCase();
         if (!['lrc', 'srt', 'teks', 'ketik', 'whisper'].includes(sumber)) return jsonRes(res, 400, { pesan: 'Sumber lirik tidak dikenal' });
         let entriLirik = null;
         let lirikTeks = String(data.lirikTeks || '').trim().slice(0, 50000);
@@ -2542,7 +2505,7 @@ async function buatServerDashboard(opsi = {}) {
           if (!lirikTeks) return jsonRes(res, 400, { pesan: 'Teks lirik wajib diisi' });
         } else if (sumber === 'whisper') {
           if (!(await cekWhisper().catch(() => false))) {
-            return jsonRes(res, 503, { pesan: 'Binary whisper tidak ditemukan. Install: pip install openai-whisper — atau pakai sumber LRC/SRT/teks.' });
+            return jsonRes(res, 503, { pesan: 'Binary whisper tidak ditemukan untuk transkripsi lirik otomatis. Install: pip install openai-whisper, lalu restart bot.' });
           }
         }
         const judulMentah = String(data.judul || '').trim().slice(0, 100)

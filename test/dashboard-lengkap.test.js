@@ -80,9 +80,11 @@ test('dashboard lengkap: halaman memuat semua panel fitur & endpoint status aman
   for (const id of ['statistik', 'qr', 'akun', 'aksi', 'spam', 'jarvis', 'bonus', 'adb', 'video', 'osint', 'fitur', 'grup']) {
     assert.match(html, new RegExp('id="' + id + '"'), 'panel #' + id + ' tersedia');
   }
-  for (const id of ['formTambahAkun', 'formHubungkan', 'formSpam', 'formJarvis', 'formBonus', 'formAdb', 'formVideo', 'formOsint', 'adbFile', 'videoAudio', 'videoLirik', 'quicknav']) {
+  for (const id of ['formTambahAkun', 'formHubungkan', 'formSpam', 'formJarvis', 'formBonus', 'formAdb', 'formVideo', 'formOsint', 'adbFile', 'videoAudio', 'quicknav']) {
     assert.match(html, new RegExp('id="' + id + '"'), 'elemen #' + id + ' tersedia');
   }
+  assert.ok(!html.includes('id="videoSumber"') && !html.includes('id="videoLirik"'), 'form video lirik tidak meminta sumber lirik');
+  assert.ok(!html.includes('Sumber Lirik'), 'label Sumber Lirik sudah dihapus');
   assert.match(html, /class="quicknav"/);
   assert.match(html, /id="pairingBox"/);
   assert.ok(!html.includes('el.innerHTML'), 'semua pembaruan DOM memakai textContent');
@@ -504,11 +506,42 @@ exit 0
 echo "12.5"
 exit 0
 `;
+  const whisper = `#!/bin/sh
+if [ "$1" = "--help" ]; then
+  echo "fake whisper"
+  exit 0
+fi
+audio="$1"
+outdir=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--output_dir" ]; then shift; outdir="$1"; fi
+  shift
+done
+base=$(basename "$audio")
+base="\${base%.*}"
+mkdir -p "$outdir"
+cat > "$outdir/$base.srt" <<'SRT'
+1
+00:00:00,000 --> 00:00:02,000
+Baris pertama otomatis
+
+2
+00:00:02,000 --> 00:00:04,000
+Baris kedua otomatis
+SRT
+exit 0
+`;
   tulisSkrip(dirBin, 'ffmpeg', ffmpeg);
   tulisSkrip(dirBin, 'ffprobe', ffprobe);
+  const whisperPath = tulisSkrip(dirBin, 'whisper', whisper);
   const lamaPath = process.env.PATH;
+  const lamaWhisperPath = process.env.WHISPER_PATH;
   process.env.PATH = dirBin + path.delimiter + (lamaPath || '');
-  t.after(() => { process.env.PATH = lamaPath; });
+  process.env.WHISPER_PATH = whisperPath;
+  t.after(() => {
+    process.env.PATH = lamaPath;
+    if (lamaWhisperPath === undefined) delete process.env.WHISPER_PATH; else process.env.WHISPER_PATH = lamaWhisperPath;
+  });
 
   const dash = await buatServerDashboard({
     port: 0, host: '127.0.0.1', token: 'tkn',
@@ -521,6 +554,7 @@ exit 0
 
   const stVideo = await (await fetch(dasar + '/api/video/status' + q)).json();
   assert.equal(stVideo.ffmpeg, true, 'ffmpeg palsu terdeteksi punya libx264+aac');
+  assert.equal(stVideo.whisper, true, 'whisper palsu terdeteksi');
 
   const unggah = (jenis, nama, isi) => fetch(dasar + '/api/upload' + q + '&jenis=' + encodeURIComponent(jenis) + '&nama=' + encodeURIComponent(nama), {
     method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: isi
@@ -539,9 +573,10 @@ exit 0
     sumber: 'aneh', uploadIdAudio: audio.id
   })).status, 400);
 
+  // Cukup unggah lagu: tanpa sumber/berkas lirik, server default transkrip whisper.
   const mulai = await postJson(dasar, q, '/api/video/render', {
-    uploadIdAudio: audio.id, uploadIdLirik: lirik.id,
-    judul: 'Lagu Uji Dashboard', sumber: 'teks', gaya: 'baris', ukuran: '2', jeda: '0'
+    uploadIdAudio: audio.id,
+    judul: 'Lagu Uji Dashboard', gaya: 'baris', ukuran: '2'
   });
   assert.equal(mulai.status, 202);
   const mulaiJson = await mulai.json();
@@ -549,6 +584,16 @@ exit 0
   const job = await tungguJob(dasar, q, mulaiJson.jobId);
   assert.equal(job.status, 'selesai', 'job render selesai: ' + (job.error || ''));
   assert.equal(job.hasil.jumlahBaris, 2);
+
+  // Kompatibilitas API: mode teks eksplisit tetap berfungsi bila diminta.
+  const legacy = await postJson(dasar, q, '/api/video/render', {
+    uploadIdAudio: audio.id, uploadIdLirik: lirik.id,
+    judul: 'Lagu Uji Legacy', sumber: 'teks', gaya: 'baris', ukuran: '2', jeda: '0'
+  });
+  assert.equal(legacy.status, 202);
+  const jobLegacy = await tungguJob(dasar, q, (await legacy.json()).jobId);
+  assert.equal(jobLegacy.status, 'selesai', 'job legacy selesai: ' + (jobLegacy.error || ''));
+  hapusHasilProyek(jobLegacy.hasil.outPath);
   assert.match(job.hasil.downloadUrl, /^\/api\/unduh\/h_/);
   assert.equal(await (await fetch(dasar + job.hasil.downloadUrl)).text(), 'FAKE_MP4_DATA');
   assert.ok(job.log.length === 0 || Array.isArray(job.log));
