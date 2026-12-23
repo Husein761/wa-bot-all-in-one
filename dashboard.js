@@ -213,17 +213,18 @@ function daftarOriginDiizinkan(nilai) {
 function asalLintasOrigin(req, originDiizinkan) {
   const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
   if (site === 'cross-site') return true;
+  // Browser modern menandai POST dari halaman sendiri sebagai same-origin.
+  // Ini tetap benar saat reverse proxy/tunnel (mis. Cloud Shell) menulis ulang
+  // Host tanpa meneruskan X-Forwarded-Host/Forwarded, bahkan bila sandbox
+  // proxy membuat browser mengirim `Origin: null`. Header Sec-Fetch-Site tidak
+  // bisa dipalsukan oleh form/fetch lintas situs (yang selalu cross-site).
+  if (site === 'same-origin') return false;
   const origin = req.headers.origin;
   if (!origin) return false;
   if (origin === 'null') return true;
   let u;
   try { u = new URL(origin); } catch (_) { return true; }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return true;
-  // Browser modern menandai POST dari halaman sendiri sebagai same-origin.
-  // Ini tetap benar saat reverse proxy/tunnel menulis ulang Host tanpa
-  // meneruskan X-Forwarded-Host/Forwarded; header ini tak bisa dipalsukan
-  // oleh form/fetch lintas situs (yang selalu cross-site).
-  if (site === 'same-origin') return false;
   const hostOrigin = u.host.toLowerCase();
   for (const host of daftarHostPermintaan(req)) {
     if (normalisasiHostHeader(host, u.protocol) === hostOrigin) return false;

@@ -148,8 +148,15 @@ test('dashboard UI: POST lewat reverse proxy diterima, origin asing & cross-site
     Origin: 'https://publik.example', 'Sec-Fetch-Site': 'same-site'
   })).status, 403, 'same-site lintas origin tetap ditolak');
   assert.equal((await kirim('10:12', {
-    Origin: 'null', 'Sec-Fetch-Site': 'same-origin'
-  })).status, 403, 'Origin null tetap ditolak walau same-origin');
+    Origin: 'null', 'Sec-Fetch-Site': 'same-origin',
+    'X-Forwarded-Host': '3000-cs-uji-default.cs-asia-southeast1-palm.cloudshell.dev'
+  })).status, 201, 'Origin null + Sec-Fetch-Site same-origin (proxy Cloud Shell) diterima');
+  assert.equal((await kirim('10:13', {
+    Origin: 'null'
+  })).status, 403, 'Origin null tanpa Sec-Fetch-Site same-origin tetap ditolak');
+  assert.equal((await kirim('10:14', {
+    Origin: 'null', 'Sec-Fetch-Site': 'cross-site'
+  })).status, 403, 'Origin null + cross-site tetap ditolak');
   assert.equal((await kirim('10:04', {
     Origin: 'https://evil.example', 'X-Forwarded-Host': 'publik.example'
   })).status, 403, 'origin asing tetap ditolak');

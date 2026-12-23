@@ -140,12 +140,12 @@ cp .env.example .env
 
 Bot yang sama bisa berjalan **di dalam HP Android** lewat APK — bukan lewat Termux/server. Di dalam APK sudah terbundel runtime Node.js, lalu bot dijalankan oleh **Foreground Service**: bot tetap hidup di latar belakang (termasuk saat layar mati dan setelah aplikasi ditutup), ada notifikasi “WA Bot Terminal berjalan” selama bot aktif, dan bot menyala lagi **otomatis setelah HP reboot** bila terakhir ditekan **Mulai Bot**.
 
-> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.12.4-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.4-android1).
+> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.12.5-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.5-android1).
 
 ### Unduh & install (cara paling mudah, tanpa build)
 
 1. Buka halaman **[Releases](https://github.com/Husein761/wa-bot-all-in-one/releases)**.
-2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.12.4-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.4-android1) (±133 MB).
+2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.12.5-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.5-android1) (±133 MB).
 3. Ketuk file APK dari file manager → **Install**. Bila Android meminta izin “install dari sumber tak dikenal”, izinkan sekali untuk aplikasi file manager kamu (ini pengaturan standar Android untuk semua APK di luar Play Store).
 
 APK ini **universal — satu file untuk semua perangkat**:
@@ -170,7 +170,7 @@ adb install -r wa-bot-terminal.apk
 3. Setelah terhubung, tutup aplikasi — **bot tetap berjalan di latar belakang**. Berhentikan dari tombol **Stop** di aplikasi atau dari notifikasi yang sedang tampil.
 4. **Update ke versi baru cukup install menimpa** file APK baru — sesi WhatsApp & konfigurasi bot tidak hilang.
 
-APK **v1.12.4-android1** membundel bot v1.12.4 lengkap: J.A.R.V.I.S agen AI lokal, TUI terminal (desktop), serta dashboard web semua fitur terminal `[1]`–`[13]` + unggah/unduh berkas dan Web WA bergaya WhatsApp di `/wa`. Di HP, buka `http://127.0.0.1:3000` (dashboard) atau `http://127.0.0.1:3000/wa` (Web WA) di browser saat bot berjalan.
+APK **v1.12.5-android1** membundel bot v1.12.5 lengkap: J.A.R.V.I.S agen AI lokal, TUI terminal (desktop), serta dashboard web semua fitur terminal `[1]`–`[13]` + unggah/unduh berkas dan Web WA bergaya WhatsApp di `/wa`. Di HP, buka `http://127.0.0.1:3000` (dashboard) atau `http://127.0.0.1:3000/wa` (Web WA) di browser saat bot berjalan.
 
 ### Batasan v1
 
@@ -230,6 +230,10 @@ Terinspirasi [OpenJarvis](https://github.com/open-jarvis/OpenJarvis): **lokal du
 npm run check   # validasi sintaks semua file JS
 npm test        # unit test (node --test) + npm run check
 ```
+
+## 📝 Changelog — v1.12.5
+- **Perbaikan `403 Origin tidak dikenal` pada Cloud Shell/proxy sandbox (`dashboard.js`):** sebagian proxy (mis. Google Cloud Shell Web Preview) membuat browser mengirim `Origin: null` pada POST form meski request berasal dari halaman sendiri (`Sec-Fetch-Site: same-origin`). Penanganan `same-origin` kini dilakukan sebelum validasi `Origin`, sehingga `Origin: null` + `Sec-Fetch-Site: same-origin` diterima dan login Web WA/POST dashboard tidak lagi 403. `Origin: null` tanpa `Sec-Fetch-Site: same-origin`, `cross-site`, `same-site` lintas origin, dan origin asing tetap ditolak 403.
+- **APK Android `v1.12.5-android1`:** `versionCode` 13, `versionName` `1.12.5-android1`, dibangun ulang dengan perbaikan di atas (rilis: [`v1.12.5-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.5-android1), snapshot source build di tag tersebut). Tes: 150 test, 140 pass, 10 skip (butuh ffmpeg asli).
 
 ## 📝 Changelog — v1.12.4
 - **Perbaikan `403 Origin tidak dikenal (tolak POST lintas situs)` di Web WA/dashboard (`dashboard.js`):** browser modern selalu mengirim `Sec-Fetch-Site: same-origin` untuk form/fetch dari halaman sendiri, dan header itu tidak bisa dipalsukan oleh situs lintas asal. Sekarang request `same-origin` diterima walau reverse proxy/tunnel port-forwarding menulis ulang header `Host` dan tidak meneruskan `X-Forwarded-Host`/`Forwarded` — sehingga login Web WA, tombol hubungkan QR/Pairing/Cloud API, kirim pesan, dan POST dashboard kembali berfungsi. `Sec-Fetch-Site: cross-site`, `same-site` lintas origin, `Origin: null`, dan origin asing tetap ditolak 403; fallback `WA_DASHBOARD_ORIGIN` tetap tersedia untuk browser lama yang tidak mengirim `Sec-Fetch-Site`. Penolakan 403 kini juga mencatat origin/host/header terkait ke log untuk diagnosis.

@@ -356,6 +356,20 @@ test('web_wa: terintegrasi dengan token dashboard, origin CSRF, dan callback hub
   assert.equal(lewatProxy.status, 303, 'POST login same-origin lewat proxy tidak lagi 403');
   assert.match(lewatProxy.headers.get('location') || '', /^\/wa\?token=tok-wa/);
 
+  // Cloud Shell/proxy sandbox dapat mengirim Origin: null tetapi tetap
+  // Sec-Fetch-Site: same-origin — form login harus tetap diterima.
+  const lewatCloudShell = await fetch(dasar + '/wa/login?token=tok-wa', {
+    method: 'POST', redirect: 'manual',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Origin: 'null',
+      'X-Forwarded-Host': '3000-cs-uji-default.cs-asia-southeast1-palm.cloudshell.dev',
+      'Sec-Fetch-Site': 'same-origin'
+    },
+    body: ''
+  });
+  assert.equal(lewatCloudShell.status, 303, 'POST login Origin null + same-origin Cloud Shell diterima');
+
   const lintas = await fetch(dasar + '/wa/login?token=tok-wa', {
     method: 'POST', redirect: 'manual',
     headers: {
