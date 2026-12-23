@@ -22,6 +22,7 @@ const { prosesAgenCerdas, modelOllama, jalankanRencana } = require('./jarvis_age
 const {
   buatPengelolaUpload, buatPengelolaJob, namaBerkasAman
 } = require('./dashboard_fitur');
+const { buatLayananWebWa, buatTokoChatWa } = require('./web_wa');
 
 const FIELD_BOOLEAN_GRUP = [
   'is_allowed', 'ai_auto', 'auto_approve', 'anti_delete',
@@ -301,6 +302,7 @@ function halamanDashboard(state, statistik, daftarGrup, token) {
   const tokenJs = JSON.stringify(token || '')
     .replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
     .replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  const waUrl = '/wa' + (token ? '?token=' + encodeURIComponent(token) : '');
   const fieldsJs = JSON.stringify(FIELD_BOOLEAN_GRUP);
   const statusRaw = String(state.status || '-');
   const statusLower = statusRaw.toLowerCase();
@@ -480,6 +482,7 @@ button:disabled{opacity:.55;cursor:progress;transform:none}
     </div>
     <div class="topbar-actions">
       <span class="last" id="lastUpdate">Diperbarui: —</span>
+      <a class="btn-ghost" href="${escHtml(waUrl)}" title="Buka website WhatsApp Web lokal (wajib terhubung WA)" style="text-decoration:none">💬 Web WA</a>
       <button type="button" class="btn-ghost" id="btnRefresh" title="Segarkan status, QR, dan jadwal">↻ Segarkan</button>
       <button type="button" class="btn-ghost" id="btnTema" title="Ganti tema terang/gelap" aria-label="Ganti tema">🌙</button>
       <a class="btn-ghost" href="https://www.instagram.com/hsnn.2014/" target="_blank" rel="noopener noreferrer">📷 @hsnn.2014</a>
@@ -496,6 +499,7 @@ button:disabled{opacity:.55;cursor:progress;transform:none}
   </div>
 
   <nav class="quicknav" id="quicknav" aria-label="Navigasi cepat fitur dashboard">
+    <a href="${escHtml(waUrl)}">💬 Web WA</a>
     <a href="#statistik">📊 Statistik</a>
     <a href="#qr">📱 QR</a>
     <a href="#akun">👥 Akun</a>
@@ -1940,6 +1944,19 @@ async function buatServerDashboard(opsi = {}) {
     : undefined;
   const opsiGrup = { sock: opsi.sock || null, getSock: opsi.getSock || null };
   const ambilSock = () => { try { return typeof opsi.getSock === 'function' ? opsi.getSock() : opsi.sock; } catch (_) { return null; } };
+  const webWaOpsi = opsi.webWa && typeof opsi.webWa === 'object' ? opsi.webWa : {};
+  const tokoChatWa = webWaOpsi.toko || buatTokoChatWa();
+  const layananWebWa = buatLayananWebWa({
+    token,
+    getState,
+    getSock: ambilSock,
+    terhubung: webWaOpsi.terhubung,
+    toko: tokoChatWa,
+    kirimChat: webWaOpsi.kirimChat,
+    namaChat: webWaOpsi.namaChat,
+    daftarGrup: () => daftarGrupDashboard(opsiGrup),
+    log
+  });
 
   const unggah = buatPengelolaUpload({ dir: opsi.uploadDir || path.join(__dirname, 'temp', 'dashboard-uploads'), maksByte: opsi.maksUploadByte || undefined });
   try { unggah.bersihkanLama(); } catch (_) {}
@@ -2052,6 +2069,7 @@ async function buatServerDashboard(opsi = {}) {
           ? jsonRes(res, 403, { pesan: '403 Origin tidak dikenal (tolak POST lintas situs)' })
           : teksRes(res, 403, '403 Origin tidak dikenal (tolak POST lintas situs)');
       }
+      if (await layananWebWa.tangani(req, res, url)) return;
 
       // ---------- Unggah & unduh berkas ----------
       if (req.method === 'POST' && url.pathname === '/api/upload') {

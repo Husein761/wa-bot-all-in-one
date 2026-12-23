@@ -27,10 +27,11 @@ const { aiTerkonfigurasi } = require('./opsi13_ai');
 const { kirimLogKeOwner, logPerubahanKeanggotaanBot } = require('./opsi16_broadcast');
 const { prosesBatchPesan } = require('./handler');
 const { buatServerDashboard } = require('./dashboard');
+const { buatTokoChatWa } = require('./web_wa');
 const { jalankanMonitor } = require('./opsi19_monitor');
 const { execFile } = require('child_process');
 const { cekUserScanner, jalankanScanOsint, formatHasilOsint, validasiUsername, validasiEmail, TEKS_TANPA_SCANNER } = require('./opsi20_osint');
-const { normalisasiNomor, jidDariTarget, spinTeks, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, ambilStatistik, ambilHttp, tanggalYmdValid, renderQrBraille } = require('./util');
+const { normalisasiNomor, normJid, jidDariTarget, spinTeks, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, ambilStatistik, ambilHttp, tanggalYmdValid, renderQrBraille } = require('./util');
 
 // Redam log rutin libsignal ("Closing session" per sesi Signal) yang mengotori terminal.
 pasangFilterLogLibsignal();
@@ -130,6 +131,9 @@ let serverDashboard = null;
 // Dipasang menu [6] "Hubungkan perangkat" agar start() langsung menjalankan
 // alur tautan (pilih metode + buat soket), bukan menunda ke menu tanpa WA.
 let paksaHubungkan = false;
+// Riwayat obrolan ringan untuk website WhatsApp Web lokal (/wa) — hanya di
+// memori proses, diisi dari event messages.upsert/messaging-history.set.
+const tokoChatWa = buatTokoChatWa();
 
 function initTuiAplikasi() {
   if (!bisaPakaiTuiAplikasi()) {
@@ -887,6 +891,9 @@ function resetKeLoginBaru() {
   sudahMintaKode = false;
   apiConfig = null;
   percobaanSambung = 0;
+  // Riwayat obrolan Web WA terikat ke akun yang sedang aktif — jangan
+  // sampai isi chat akun lama terbaca setelah beralih/menghubungkan ulang.
+  try { tokoChatWa.bersihkan(); } catch (_) {}
   statusBot = 'Menghubungkan...';
   if (adaSpamAktif()) {
     const n = hentikanSemuaSpam();
@@ -1157,6 +1164,29 @@ function opsiDashboard() {
     tambahAkun: (nama) => gantiAkunDashboard(nama),
     hapusAkun: (nama) => hapusAkunDashboard(nama),
     hubungkanAkun: (param) => hubungkanAkunDashboard(param),
+    webWa: {
+      toko: tokoChatWa,
+      terhubung: () => sudahTerhubungWA(statusBot),
+      namaChat: (jid) => {
+        try {
+          const g = loadG();
+          const data = g[jid] || g[normJid ? normJid(jid) : jid];
+          if (data && data.group_name) return data.group_name;
+        } catch (_) {}
+        return null;
+      },
+      kirimChat: async ({ jid, teks }) => {
+        if (apiConfig) {
+          if (String(jid || '').endsWith('@g.us')) {
+            throw new Error('Mode Cloud API hanya mendukung chat pribadi (bukan grup).');
+          }
+          const nomor = String(jid || '').split('@')[0].split(':')[0];
+          return kirimViaCloudAPI(apiConfig.phoneId, apiConfig.token, nomor, teks);
+        }
+        if (!sock || typeof sock.sendMessage !== 'function') throw new Error('Bot belum terhubung ke WhatsApp');
+        return sock.sendMessage(jid, { text: teks });
+      }
+    },
     matikanDashboard: () => {
       if (!serverDashboard) return;
       try { serverDashboard.close(); serverDashboard = null; console.log('🛑 Web dashboard dimatikan dari browser.'); } catch (_) {}
@@ -1528,8 +1558,18 @@ prosesPesanDihapus(soketIni, u).catch((e) => console.log('[OPSI 3] Gagal proses 
 });
 sock.ev.on('messages.upsert', async ({ messages }) => {
 if (gen !== generasiSoket) return;
+try { tokoChatWa.catatBatch(messages); } catch (_) {}
 // Routing pesan tinggal di handler.js (terminal hanya memasang guard generasi).
 await prosesBatchPesan(soketIni, messages, console.log, { abaikan: () => gen !== generasiSoket || sedangGantiAkun });
+});
+sock.ev.on('messaging-history.set', ({ messages, contacts }) => {
+if (gen !== generasiSoket) return;
+try { tokoChatWa.catatBatch(messages || []); } catch (_) {}
+try {
+for (const c of Array.isArray(contacts) ? contacts : []) {
+if (c && c.id && (c.name || c.notify)) tokoChatWa.aturNama(c.id, c.name || c.notify);
+}
+} catch (_) {}
 });
 }
 start().catch((e) => { console.error('❌ Gagal memulai bot:', e.message); process.exitCode = 1; });
