@@ -30,7 +30,7 @@ const FIELD_BOOLEAN_GRUP = [
   'anti_link', 'anti_channel', 'anti_forward', 'anti_virtex', 'anti_spam', 'anti_toxic',
   'anti_sticker', 'anti_media', 'anti_mention', 'anti_telp', 'anti_emoji', 'anti_delete',
   'kick_link', 'kick_channel', 'kick_forward', 'kick_virtex', 'kick_spam', 'kick_toxic',
-  'kick_sticker', 'kick_media', 'kick_mention', 'kick_telp', 'kick_emoji', 'auto_approve'
+  'kick_sticker', 'kick_media', 'kick_mention', 'kick_telp', 'kick_emoji', 'auto_approve', 'intro_required'
 ];
 
 // Alias kata pengguna -> field config grup.
@@ -60,6 +60,7 @@ const ALIAS_FIELD_GRUP = {
   kickemoji: 'kick_emoji', kickemote: 'kick_emoji', 'kick emoji': 'kick_emoji',
   autoapprove: 'auto_approve', autoterima: 'auto_approve', autoaccept: 'auto_approve',
   'auto approve': 'auto_approve', 'auto terima': 'auto_approve',
+  intro: 'intro_required', 'wajib intro': 'intro_required',
   welcome: 'welcome',
   ai: 'ai_auto', 'ai auto': 'ai_auto', aiauto: 'ai_auto',
   bot: 'is_allowed', 'izin bot': 'is_allowed',
@@ -185,6 +186,7 @@ function ringkasCfg(jid, st) {
     '• JID: ' + jid,
     '• Bot aktif (is_allowed): ' + s(st.is_allowed),
     '• AI auto: ' + s(st.ai_auto) + ' • Auto approve: ' + s(st.auto_approve) + ' • Anti delete: ' + s(st.anti_delete),
+    '• Intro wajib: ' + s(st.intro_required) + ' • Pending intro: ' + Object.keys(st.intro_pending || {}).length,
     '• Anti: ' + (aktifAnti.length ? aktifAnti.join(', ') : '(tidak ada)'),
     '• Kick: ' + (aktifKick.length ? aktifKick.join(', ') : '(tidak ada)'),
     '• Max warn: ' + (st.max_warns || 3) + 'x • Expired: ' + (st.expired_date || 'permanen'),
@@ -408,7 +410,7 @@ daftarkan({
 
 daftarkan({
   nama: 'atur_grup', label: 'Atur grup', risiko: 'tulis', butuhWA: true, konfirmasi: false,
-  deskripsi: 'Ubah pengaturan grup: field (anti_link, anti_toxic, kick_link, is_allowed, ai_auto, welcome, max_warns, expired_date, badwords, welcome_msg, leave_msg, ...) + nilai on/off/angka/teks. Bisa juga lewat pengaturan={...}.',
+  deskripsi: 'Ubah pengaturan grup: field (anti_link, anti_toxic, kick_link, is_allowed, ai_auto, intro_required, welcome, max_warns, expired_date, badwords, welcome_msg, leave_msg, ...) + nilai on/off/angka/teks. Bisa juga lewat pengaturan={...}.',
   parameter: [
     { nama: 'grup', wajib: false, keterangan: 'JID/nama/nomor grup; kosong = grup ini' },
     { nama: 'field', wajib: false, keterangan: 'nama field (mis. anti_link, welcome, max_warns)' },
@@ -436,9 +438,11 @@ daftarkan({
         if (on) {
           perubahan.welcome_msg = PESAN_WELCOME_BAWAAN;
           perubahan.leave_msg = PESAN_LEAVE_BAWAAN;
+          perubahan.intro_required = true;
         } else {
           perubahan.welcome_msg = '';
           perubahan.leave_msg = '';
+          perubahan.intro_required = false;
         }
       } else if (FIELD_BOOLEAN_GRUP.includes(field)) {
         const on = normalOnOff(nilai);

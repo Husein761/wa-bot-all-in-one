@@ -25,7 +25,7 @@ const {
 const { buatLayananWebWa, buatTokoChatWa } = require('./web_wa');
 
 const FIELD_BOOLEAN_GRUP = [
-  'is_allowed', 'ai_auto', 'auto_approve', 'anti_delete',
+  'is_allowed', 'ai_auto', 'auto_approve', 'intro_required', 'anti_delete',
   'anti_link', 'anti_channel', 'anti_forward', 'anti_virtex', 'anti_spam', 'anti_toxic',
   'anti_sticker', 'anti_media', 'anti_mention', 'anti_telp', 'anti_emoji',
   'kick_link', 'kick_channel', 'kick_forward', 'kick_virtex', 'kick_spam', 'kick_toxic',
@@ -33,6 +33,7 @@ const FIELD_BOOLEAN_GRUP = [
 ];
 const LABEL_FIELD_GRUP = {
   is_allowed: 'Bot aktif di grup', ai_auto: 'AI Auto Reply', auto_approve: 'Auto-terima permintaan gabung',
+  intro_required: 'Wajib intro (auto-detect + kick 24 jam)',
   anti_delete: 'Anti-Delete (tampilkan pesan terhapus)',
   anti_link: 'Anti-Link', anti_channel: 'Anti-Channel', anti_forward: 'Anti-Forward',
   anti_virtex: 'Anti-Virtex', anti_spam: 'Anti-Spam', anti_toxic: 'Anti-Toxic (badwords)',

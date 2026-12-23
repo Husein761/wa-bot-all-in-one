@@ -11,7 +11,7 @@ const os = require('os');
 const { kirimPesanAman } = require('./opsi1_pesan');
 const { cekFFmpeg } = require('./opsi2_stiker');
 // Routing pesan WA kini di handler.js — terminal hanya memakai yang ini:
-const { loadG, getG, updG, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, invalidasiMetadataGrup, botAdalahAdmin, prosesGrupKedaluwarsa } = require('./opsi3_grup');
+const { loadG, getG, updG, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, invalidasiMetadataGrup, botAdalahAdmin, prosesGrupKedaluwarsa, prosesIntroKedaluwarsa } = require('./opsi3_grup');
 const { getSystemStatus, getPublicIP, getWikipedia, getCuaca, hitungMatematika, getWaktu, encodeBase64, decodeBase64, konversiSatuan, translateText, getFakta, getQuote, getIpInfo } = require('./opsi4_jarvis');
 const { prosesAgenCerdas, modelOllama } = require('./jarvis_agent');
 const { daftarTool } = require('./jarvis_tools');
@@ -1366,7 +1366,11 @@ buatBackup({ dirSesi: SESSIONS_DIR }).then((h) => console.log('[BACKUP] Otomatis
 // aktifnya habis (pesan pertama di grup tsb juga langsung ditangani).
 if (!sudahPasangTimerExpired) {
 sudahPasangTimerExpired = true;
-const pindaiExpired = () => { if (sock && !apiConfig) prosesGrupKedaluwarsa(sock, console.log).catch((e) => console.log('[OPSI 3] Gagal pindai expired:', e.message)); };
+const pindaiExpired = () => {
+  if (!sock || apiConfig || !sudahTerhubungWA(statusBot)) return;
+  prosesGrupKedaluwarsa(sock, console.log).catch((e) => console.log('[OPSI 3] Gagal pindai expired:', e.message));
+  prosesIntroKedaluwarsa(sock, console.log).catch((e) => console.log('[OPSI 3] Gagal pindai intro pending:', e.message));
+};
 setTimeout(pindaiExpired, 15000).unref?.();
 setInterval(pindaiExpired, 60 * 60 * 1000).unref?.();
 // Bersihkan sisa file temp tiap jam agar disk 3 GB panel tidak penuh bila

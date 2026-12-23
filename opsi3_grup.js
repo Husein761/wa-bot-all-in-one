@@ -46,6 +46,7 @@ function migrasiTemplateGrup(data) {
     if (!g || typeof g !== 'object') continue;
     if (g.welcome_msg === LEGACY_WELCOME_BAWAAN) { g.welcome_msg = PESAN_WELCOME_BAWAAN; berubah = true; }
     if (g.leave_msg === LEGACY_LEAVE_BAWAAN) { g.leave_msg = PESAN_LEAVE_BAWAAN; berubah = true; }
+    if (g.welcome_msg === PESAN_WELCOME_BAWAAN && g.intro_required === undefined) { g.intro_required = true; berubah = true; }
   }
   return berubah;
 }
@@ -109,14 +110,16 @@ const metaCache = new Map();
 const META_TTL_MS = 60 * 1000;
 async function ambilMetadataGrup(sock, jid) {
   const kena = metaCache.get(jid);
-  if (kena && Date.now() - kena.time < META_TTL_MS) return kena.meta;
+  // Socket berubah saat ganti akun/reconnect; metadata lama tidak boleh
+  // dipakai untuk keputusan admin atau kick pada koneksi yang berbeda.
+  if (kena?.sock === sock && Date.now() - kena.time < META_TTL_MS) return kena.meta;
   try {
     const meta = await sock.groupMetadata(jid);
-    metaCache.set(jid, { meta, time: Date.now() });
+    metaCache.set(jid, { meta, time: Date.now(), sock });
     if (metaCache.size > 200) metaCache.delete(metaCache.keys().next().value);
     return meta;
   } catch (_) {
-    return kena?.meta || null;
+    return kena?.sock === sock ? (kena.meta || null) : null;
   }
 }
 function invalidasiMetadataGrup(jid) {
@@ -157,7 +160,7 @@ const PERINTAH_MANAJEMEN_GRUP = new Set([
   'antinomor', 'antiemoji',
   'kicklink', 'kickchannel', 'kickforward', 'kickvirtex', 'kickspam', 'kicktoxic',
   'kicksticker', 'kickmedia', 'kickmention', 'kicktelepon', 'kicktelp', 'kicknomor', 'kickemoji',
-  'welcome', 'setwarn', 'addbadword', 'delbadword', 'setwelcome', 'setleave',
+  'welcome', 'intro', 'setwarn', 'addbadword', 'delbadword', 'setwelcome', 'setleave',
   'tagall', 'hidetag', 'h',
   'grup', 'group', 'setmsgadmin', 'setinfoadmin', 'setaddadmin',
   'gcname', 'setname', 'gcdesk', 'setdesc',
@@ -178,7 +181,7 @@ const FITUR_PANEL = [
   'anti_sticker', 'anti_media', 'anti_mention', 'anti_telp', 'anti_emoji',
   'kick_link', 'kick_channel', 'kick_forward', 'kick_virtex', 'kick_spam', 'kick_toxic',
   'kick_sticker', 'kick_media', 'kick_mention', 'kick_telp', 'kick_emoji',
-  'anti_delete', 'auto_approve'
+  'anti_delete', 'auto_approve', 'intro_required'
 ];
 
 const PETA_PANEL = {
@@ -192,6 +195,7 @@ const PETA_PANEL = {
   kicksticker: 'kick_sticker', kickmedia: 'kick_media', kickmention: 'kick_mention',
   kicktelepon: 'kick_telp', kicktelp: 'kick_telp', kicknomor: 'kick_telp',
   kickemoji: 'kick_emoji', kickemote: 'kick_emoji',
+  intro: 'intro_required', introrequired: 'intro_required',
   autoapprove: 'auto_approve', autoterima: 'auto_approve', terimaotomatis: 'auto_approve', autoaccept: 'auto_approve',
   antidelete: 'anti_delete'
 };
@@ -288,6 +292,7 @@ function teksPanel(st, subject) {
     baris('antidelete (tampilkan pesan terhapus)', 'anti_delete'),
     '• welcome [' + s(st.welcome_msg || st.leave_msg) + ']' + (st.welcome_msg ? ' (teks: ' + st.welcome_msg.slice(0, 40) + ')' : ''),
     baris('autoapprove (auto terima permintaan gabung)', 'auto_approve'),
+    baris('intro wajib (deteksi otomatis + kick setelah 24 jam)', 'intro_required'),
     '• masa aktif (expired): ' + (st.expired_date || 'permanen') + ' — atur: *.setexpired YYYY-MM-DD* / *.setexpired off*',
     '',
     '*Cara mengubah:*',
@@ -295,6 +300,8 @@ function teksPanel(st, subject) {
     '• *.panel kicklink on* — langsung kick bila melanggar link',
     '• *.panel autoapprove on* / *off*',
     '• *.panel welcome on* / *off*',
+    '• *.panel intro on* / *off* — lacak intro dan kick otomatis setelah 24 jam',
+    '• *.intro list* / *.intro done @user* — daftar pending / tandai selesai manual',
     '• *.panel reset* — matikan semua fitur panel',
     '',
     '*Permintaan gabung (butuh mode Persetujuan Bergabung di WA):*',
@@ -316,10 +323,50 @@ const DEFAULTS_GRUP = {
   kick_link: false, kick_channel: false, kick_forward: false, kick_virtex: false,
   kick_spam: false, kick_toxic: false, kick_sticker: false, kick_media: false,
   kick_mention: false, kick_telp: false, kick_emoji: false,
-  auto_approve: false,
+  auto_approve: false, intro_required: false, intro_pending: {},
   badwords: '', max_warns: 3, welcome_msg: '', leave_msg: '',
   expired_date: '', skor_game: {}, ai_auto: false, progres_pengguna: {}
 };
+
+const INTRO_TUNGGU_MS = 24 * 60 * 60 * 1000;
+const INTRO_RETRY_MS = 6 * 60 * 60 * 1000;
+function daftarAliasPeserta(participant) {
+  const nilai = typeof participant === 'string'
+    ? [participant]
+    : [participant?.id, participant?.jid, participant?.lid, participant?.phoneNumber, participant?.pn, participant?.participantPn];
+  return [...new Set(nilai.filter((v) => typeof v === 'string' && v.includes('@')).map((v) => v.trim()))];
+}
+function kunciIntro(jid) { return normJidUtil(String(jid || '').trim()) || String(jid || '').trim(); }
+function cariPendingIntro(pending, sender) {
+  if (!pending || typeof pending !== 'object' || !sender) return null;
+  for (const [kunci, data] of Object.entries(pending)) {
+    const alias = Array.isArray(data?.aliases) && data.aliases.length ? data.aliases : [data?.jid || kunci];
+    if (alias.some((jid) => sameUser({ id: jid }, sender))) return { kunci, data };
+  }
+  return null;
+}
+function pesanIntroTerdeteksi(teks) {
+  const t = String(teks || '').trim();
+  if (t.length < 20 || /^[!.\/]/.test(t)) return false;
+  if (/^(?:intro|perkenalan)\s*[:：-]?\s*\S[\s\S]{15,}$/i.test(t)) return true;
+  const label = [
+    /(?:^|\n)\s*[-•▸▶▪*#\d.)]*\s*(?:nama(?: panggilan)?|name)\s*[:：=-]\s*\S/im,
+    /(?:^|\n)\s*[-•▸▶▪*#\d.)]*\s*(?:umur|usia|age)\s*[:：=-]\s*\S/im,
+    /(?:^|\n)\s*[-•▸▶▪*#\d.)]*\s*(?:domisili|kota|asal)\s*[:：=-]\s*\S/im,
+    /(?:^|\n)\s*[-•▸▶▪*#\d.)]*\s*(?:hobi|kesibukan|pekerjaan)\s*[:：=-]\s*\S/im
+  ];
+  return label.filter((re) => re.test(t)).length >= 2;
+}
+function catatIntroSelesai(jidGrup, sender, sekarang = Date.now()) {
+  const c = loadG();
+  const st = c[jidGrup];
+  const cocok = cariPendingIntro(st?.intro_pending, sender);
+  if (!cocok) return null;
+  delete st.intro_pending[cocok.kunci];
+  if (!Object.keys(st.intro_pending).length) st.intro_pending = {};
+  saveG(c);
+  return { ...cocok.data, selesaiAt: sekarang };
+}
 
 // Nama grup hanya disimpan/diperbarui dari nilai bermakna (subject asli WA).
 // Dulu default-nya teks "Grup": getG(jid)/updG() tanpa nama menimpa nama asli
@@ -480,7 +527,8 @@ function teksMenuWA() {
     "• *.antiforward on/off* — Blokir pesan terusan",
     "• *.antivirtex on/off* — Cegah pesan panjang/bug",
     "• *.antidelete on/off* — Lihat pesan yang dihapus",
-    "• *.welcome on/off* — Pesan sambutan masuk/keluar",
+    "• *.welcome on/off* — Pesan sambutan; template bawaan sekaligus mengaktifkan wajib intro 24 jam",
+    "• *.intro on/off* / *.intro list* / *.intro done @user* — lacak intro, lihat pending, atau tandai selesai manual",
     "• *.setwelcome <teks>* — Ubah teks welcome (@user/{user}, [Nama Grup]/{group} otomatis terisi)",
     "• *.setleave <teks>* — Ubah teks leave (@user/{user}, [Nama Grup]/{group} otomatis terisi)",
     "• *.setwarn <angka>* — Atur batas warn sebelum kick",
@@ -643,6 +691,14 @@ async function prosesGrup(sock, msg, log = console.log) {
     return true;
   }
 
+  if (pesanIntroTerdeteksi(txt) && cariPendingIntro(st.intro_pending, sender)) {
+    const selesai = catatIntroSelesai(jid, sender);
+    if (selesai) {
+      await sock.sendMessage(jid, { text: '✅ Intro @' + sender.split('@')[0] + ' diterima dan dicatat.', mentions: [sender] }, { quoted: msg }).catch(() => {});
+      log('[OPSI 3] Intro @' + sender.split('@')[0] + ' ditandai selesai di ' + jid);
+    }
+  }
+
   // Simpan teks/media ke cache untuk fitur Anti-Delete (perintah bot dilewati).
   // Media hanya dicatat label+caption-nya — isi berkasnya tidak disimpan di memori.
   if (msg.key?.id && !RE_PERINTAH_BOT.test(txt)) {
@@ -742,8 +798,8 @@ async function prosesGrup(sock, msg, log = console.log) {
       const onOff = (tokenPanel[1] || '').toLowerCase();
       if (namaPanel === 'welcome') {
         if (!['on', 'off'].includes(onOff)) { await kirimPanel('Format: *.panel welcome on* atau *.panel welcome off*'); return true; }
-        if (onOff === 'on') updG(jid, { welcome_msg: PESAN_WELCOME_BAWAAN, leave_msg: PESAN_LEAVE_BAWAAN });
-        else updG(jid, { welcome_msg: '', leave_msg: '' });
+        if (onOff === 'on') updG(jid, { welcome_msg: PESAN_WELCOME_BAWAAN, leave_msg: PESAN_LEAVE_BAWAAN, intro_required: true });
+        else updG(jid, { welcome_msg: '', leave_msg: '', intro_required: false });
         await kirimPanel('✅ Fitur *welcome*: ' + (onOff === 'on' ? 'AKTIF (ON)' : 'NONAKTIF (OFF)'));
         return true;
       }
@@ -758,6 +814,7 @@ async function prosesGrup(sock, msg, log = console.log) {
       }
       const statusOn = onOff === 'on';
       const uPanel = { [fieldPanel]: statusOn };
+      if (fieldPanel === 'intro_required' && statusOn && !st.welcome_msg) uPanel.welcome_msg = PESAN_WELCOME_BAWAAN;
       if (statusOn && (fieldPanel === 'anti_toxic' || fieldPanel === 'kick_toxic') && !st.badwords) uPanel.badwords = DEFAULT_BADWORDS;
       updG(jid, uPanel);
       log('[OPSI 3] Panel ' + namaPanel + ' -> ' + (statusOn ? 'ON' : 'OFF') + ' di ' + jid);
@@ -849,14 +906,52 @@ async function prosesGrup(sock, msg, log = console.log) {
 
     if (cmd === 'welcome') {
       if (prm.toLowerCase() === 'off') {
-        updG(jid, { welcome_msg: '', leave_msg: '' });
-        await sock.sendMessage(jid, { text: '✅ Welcome & Leave Message dimatikan.' });
+        updG(jid, { welcome_msg: '', leave_msg: '', intro_required: false });
+        await sock.sendMessage(jid, { text: '✅ Welcome & Leave Message dan wajib intro dimatikan.' });
       } else if (prm.toLowerCase() === 'on') {
-        updG(jid, { welcome_msg: PESAN_WELCOME_BAWAAN, leave_msg: PESAN_LEAVE_BAWAAN });
-        await sock.sendMessage(jid, { text: '✅ Welcome & Leave Message diaktifkan.' });
+        updG(jid, { welcome_msg: PESAN_WELCOME_BAWAAN, leave_msg: PESAN_LEAVE_BAWAAN, intro_required: true });
+        await sock.sendMessage(jid, { text: '✅ Welcome & Leave Message dan wajib intro 24 jam diaktifkan.' });
       } else {
         await sock.sendMessage(jid, { text: 'Gunakan *.welcome on* / *.welcome off* atau *.setwelcome <teks>*' });
       }
+      return true;
+    }
+
+    // Pelacakan intro disimpan di groups_config.json sehingga tetap ada setelah restart.
+    if (cmd === 'intro') {
+      const sub = (args[1] || '').toLowerCase();
+      if (sub === 'on' || sub === 'off') {
+        const on = sub === 'on';
+        const perubahan = { intro_required: on };
+        if (on && !st.welcome_msg) perubahan.welcome_msg = PESAN_WELCOME_BAWAAN;
+        updG(jid, perubahan);
+        await balasGrup(on
+          ? '✅ Wajib intro aktif. Intro anggota baru dideteksi otomatis; yang belum intro akan dikeluarkan setelah 24 jam. Data tersimpan meski bot restart.'
+          : '✅ Wajib intro dimatikan. Pending tetap tersimpan; intro yang terdeteksi tetap bisa menyelesaikan status, tetapi auto-kick berhenti selama fitur OFF.');
+        return true;
+      }
+      if (sub === 'list' || sub === 'daftar' || sub === 'pending') {
+        const pending = st.intro_pending && typeof st.intro_pending === 'object' ? st.intro_pending : {};
+        const daftar = Object.values(pending);
+        if (!daftar.length) { await balasGrup('✅ Tidak ada anggota yang menunggu intro.'); return true; }
+        const sekarang = Date.now();
+        const baris = daftar.slice(0, 100).map((data, i) => {
+          const alias = Array.isArray(data.aliases) ? data.aliases : [];
+          const target = data.jid || alias[0] || '';
+          const sisa = Math.max(0, INTRO_TUNGGU_MS - (sekarang - Number(data.joinedAt || sekarang)));
+          return (i + 1) + '. @' + String(target).split('@')[0] + ' — sisa ' + Math.ceil(sisa / (60 * 60 * 1000)) + ' jam';
+        });
+        const mentions = daftar.slice(0, 100).map((data) => data.jid || data.aliases?.[0]).filter(Boolean);
+        await balasGrup('📝 *Anggota belum intro (' + daftar.length + '):*\n' + baris.join('\n') + (daftar.length > 100 ? '\n… dan ' + (daftar.length - 100) + ' anggota lain.' : '') + '\n\nTandai manual: *.intro done @user*', mentions);
+        return true;
+      }
+      if (['done', 'selesai'].includes(sub)) {
+        if (!targetUser) { await balasGrup('Format: *.intro done @user* (tag/reply anggota).'); return true; }
+        const selesai = catatIntroSelesai(jid, targetUser);
+        await balasGrup(selesai ? '✅ Intro @' + targetUser.split('@')[0] + ' ditandai selesai.' : 'ℹ️ Anggota itu tidak ada di daftar pending intro.', [targetUser]);
+        return true;
+      }
+      await balasGrup('Gunakan *.intro on/off*, *.intro list*, atau *.intro done @user*. Intro juga terdeteksi otomatis dari format perkenalan.');
       return true;
     }
 
@@ -1286,6 +1381,7 @@ const info = [
 '• Anti-Emoji    : ' + (st.anti_emoji ? 'ON' : 'OFF'),
 '• Kick Langsung : ' + ([['kick_link','link'],['kick_channel','channel'],['kick_forward','forward'],['kick_virtex','virtex'],['kick_spam','spam'],['kick_toxic','toxic'],['kick_sticker','sticker'],['kick_media','media'],['kick_mention','mention'],['kick_telp','telepon'],['kick_emoji','emoji']].filter(([f]) => st[f]).map(([, n]) => n).join(', ') || '-'),
 '• Auto-Terima   : ' + (st.auto_approve ? 'ON' : 'OFF'),
+'• Wajib Intro   : ' + (st.intro_required ? 'ON' : 'OFF') + ' • Pending: ' + Object.keys(st.intro_pending || {}).length,
 '• Masa Aktif    : ' + teksStatusExpired(st),
 '• Batas Warn    : ' + st.max_warns + 'x',
 '• Badwords      : ' + (st.badwords || '-'),
@@ -1400,26 +1496,97 @@ async function prosesPermintaanGabung(sock, evt, log = console.log) {
   }
 }
 
+async function prosesIntroKedaluwarsa(sock, log = console.log, sekarang = Date.now()) {
+  const c = loadG();
+  let berubah = false;
+  let dikeluarkan = 0;
+  for (const [jidGrup, st] of Object.entries(c)) {
+    const pending = st?.intro_pending;
+    if (!jidGrup.endsWith('@g.us') || st?.is_allowed === false || grupSudahExpired(st) || !st?.intro_required || !pending || typeof pending !== 'object' || Array.isArray(pending)) continue;
+    const sudahHabis = Object.entries(pending).filter(([, data]) => {
+      const masuk = Number(data?.joinedAt);
+      const dicoba = Number(data?.terakhirCoba || 0);
+      return Number.isFinite(masuk) && sekarang - masuk >= INTRO_TUNGGU_MS && sekarang - dicoba >= INTRO_RETRY_MS;
+    });
+    if (!sudahHabis.length) continue;
+    const meta = await ambilMetadataGrup(sock, jidGrup).catch(() => null);
+    if (!meta || botAdalahAdmin(meta, sock) !== true) continue;
+    for (const [kunci, data] of sudahHabis) {
+      const alias = Array.isArray(data.aliases) && data.aliases.length ? data.aliases : [data.jid || kunci];
+      const part = meta.participants?.find((p) => alias.some((a) => sameUser(p, a)));
+      if (!part || part.admin) {
+        delete pending[kunci];
+        berubah = true;
+        continue;
+      }
+      const target = part.id || part.jid || part.lid || part.phoneNumber || data.jid || alias[0];
+      try {
+        const hasil = await jalankanAksiPeserta(sock, jidGrup, [target], 'remove');
+        const status = String(hasil[0]?.status || '200');
+        if (status === '200') {
+          await sock.sendMessage(jidGrup, { text: '⛔ @' + target.split('@')[0] + ' dikeluarkan otomatis karena belum menyelesaikan intro dalam 24 jam.', mentions: [target] }).catch(() => {});
+          delete pending[kunci];
+          berubah = true;
+          dikeluarkan++;
+          log('[OPSI 3] AUTO-KICK belum intro ' + target + ' dari ' + jidGrup);
+        } else {
+          data.terakhirCoba = sekarang;
+          berubah = true;
+          log('[OPSI 3] Gagal kick belum intro ' + target + ' dari ' + jidGrup + ' (status ' + status + ')');
+        }
+      } catch (e) {
+        data.terakhirCoba = sekarang;
+        berubah = true;
+        log('[OPSI 3] Gagal kick belum intro ' + target + ' dari ' + jidGrup + ': ' + e.message);
+      }
+    }
+    if (!Object.keys(pending).length) st.intro_pending = {};
+  }
+  if (berubah) saveG(c);
+  return dikeluarkan;
+}
+
 async function prosesMemberGrup(sock, { id, participants, action }) {
-invalidasiMetadataGrup(id);
-const meta = await ambilMetadataGrup(sock, id);
-const st = getG(id, meta?.subject || null);
-if (!st.is_allowed) return;
-// Bot terverifikasi bukan admin: jangan kirim welcome/leave & jangan
-// auto-approve di grup ini (konsisten dengan gate diam-total di prosesGrup).
-if (botAdalahAdmin(meta, sock) === false) return;
-const gn = (meta?.subject || '').trim() || st.group_name || id;
-for (const u of participants) {
-const jidUser = typeof u === 'string' ? u : (u?.id || u?.jid || u?.lid || u?.phoneNumber || '');
-if (!jidUser) continue;
-const tag = jidUser.split('@')[0];
-if (action === 'join_request') {
-// Auto-approve butuh bot admin; welcome/leave di bawah tidak (cukup kirim pesan).
-if (st.auto_approve && botAdalahAdmin(meta, sock) !== false) await aksiRequests(sock, id, [jidUser], 'approve').catch(() => {});
-continue;
+  invalidasiMetadataGrup(id);
+  const meta = await ambilMetadataGrup(sock, id);
+  const st = getG(id, meta?.subject || null);
+  if (!st.is_allowed) return;
+  // Bot terverifikasi BUKAN admin: jangan kirim welcome/leave, lacak intro,
+  // auto-kick, atau auto-approve di grup ini.
+  if (botAdalahAdmin(meta, sock) === false) return;
+  const gn = (meta?.subject || '').trim() || st.group_name || id;
+  let configIntroBerubah = false;
+  if (!st.intro_pending || typeof st.intro_pending !== 'object' || Array.isArray(st.intro_pending)) st.intro_pending = {};
+  for (const u of participants || []) {
+    const aliases = daftarAliasPeserta(u);
+    const jidUser = aliases[0] || (typeof u === 'string' ? u : '');
+    if (!jidUser) continue;
+    const tag = jidUser.split('@')[0];
+    if (action === 'join_request') {
+      if (st.auto_approve) await aksiRequests(sock, id, [jidUser], 'approve').catch(() => {});
+      continue;
+    }
+    if (action === 'add' && st.intro_required) {
+      const part = meta.participants?.find((p) => aliases.some((a) => sameUser(p, a)));
+      const isAdminBaru = Boolean(part?.admin);
+      const botUser = sock?.user && sameUser({ id: sock.user.id, lid: sock.user.lid, phoneNumber: sock.user.phoneNumber }, jidUser);
+      if (!isAdminBaru && !botUser && !cariPendingIntro(st.intro_pending, jidUser)) {
+        const key = kunciIntro(jidUser);
+        st.intro_pending[key] = { jid: jidUser, aliases, nama: String(part?.name || part?.notify || '').slice(0, 100), joinedAt: Date.now(), terakhirCoba: 0 };
+        // Tulis sebelum mengirim welcome (operasi jaringan yang bisa gagal),
+        // supaya pending tidak hilang bila proses mati di tengah event join.
+        saveG(loadG());
+        configIntroBerubah = false;
+      }
+    }
+    if (action === 'remove') {
+      const cocok = cariPendingIntro(st.intro_pending, jidUser);
+      if (cocok) { delete st.intro_pending[cocok.kunci]; configIntroBerubah = true; }
+    }
+    if (action === 'add' && st.welcome_msg) await sock.sendMessage(id, { text: isiTemplatePesan(st.welcome_msg, tag, gn), mentions: [jidUser] }).catch(() => {});
+    if (action === 'remove' && st.leave_msg) await sock.sendMessage(id, { text: isiTemplatePesan(st.leave_msg, tag, gn), mentions: [jidUser] }).catch(() => {});
+  }
+  if (configIntroBerubah) saveG(loadG());
 }
-if (action === 'add' && st.welcome_msg) await sock.sendMessage(id, { text: isiTemplatePesan(st.welcome_msg, tag, gn), mentions: [jidUser] }).catch(() => {});
-if (action === 'remove' && st.leave_msg) await sock.sendMessage(id, { text: isiTemplatePesan(st.leave_msg, tag, gn), mentions: [jidUser] }).catch(() => {});
-}
-}
-module.exports = { loadG, getG, updG, saveG, peekG, namaGrupBermakna, sameUser, normJid, prosesGrup, prosesMenuPrivat, teksMenuWA, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, botAdalahAdmin, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks, grupSudahExpired, tanggalAkhirExpired, teksStatusExpired, tanganiGrupExpired, prosesGrupKedaluwarsa, DEFAULT_BADWORDS, PESAN_WELCOME_BAWAAN, PESAN_LEAVE_BAWAAN, isiTemplatePesan, migrasiTemplateGrup };
+
+module.exports = { loadG, getG, updG, saveG, peekG, namaGrupBermakna, sameUser, normJid, prosesGrup, prosesMenuPrivat, teksMenuWA, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, botAdalahAdmin, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks, grupSudahExpired, tanggalAkhirExpired, teksStatusExpired, tanganiGrupExpired, prosesGrupKedaluwarsa, prosesIntroKedaluwarsa, pesanIntroTerdeteksi, DEFAULT_BADWORDS, PESAN_WELCOME_BAWAAN, PESAN_LEAVE_BAWAAN, isiTemplatePesan, migrasiTemplateGrup };

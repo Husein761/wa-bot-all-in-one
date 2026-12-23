@@ -33,7 +33,7 @@ Saat dijalankan di terminal interaktif (TTY), `node terminal.js` **otomatis masu
 
 ### Perintah di Chat WhatsApp
 Ketik **`.menu`** di grup atau di chat pribadi ke nomor bot untuk daftar lengkap. Ringkasnya:
-- **Grup (admin):** `.panel` (panel admin — lihat & atur semua fitur di bawah ini), `.antilink/.antichannel/.antiforward/.antivirtex/.antispam/.antidelete/.antitoxic/.antisticker/.antimedia/.antimention/.antitelepon/.antiemoji/.welcome on|off`, `.setwelcome/.setleave`, `.setwarn`, `.addbadword/.delbadword`, `.warn/.resetwarn/.cekwarn @user`, `.listwarn`, `.tagall`, `.hidetag`, `.group open|close`, `.setmsgadmin/.setinfoadmin/.setaddadmin on|off`, `.gcname/.gcdesk`, `.setgcpic` (balas foto)`/.delgcpic/.gcpic`, `.add 628xxx,628yyy`, `.kick/.promote/.demote @user @user2` (banyak sekaligus), `.linkgc/.resetlink`, `.ownergc`, `.requests/.approverequest/.rejectrequest`, `.creategroup Nama | 628xxx,628yyy`, `.joingroup <link/kode>`, `.listgroups`, `.vote`, `.infogrup`, `.leave`, `.spam <jumlah> [@user] <pesan>` (khusus admin grup, maks 25×, delay 3–8 dtk — spam ke user yang ditag, atau ke grup bila tanpa tag), `.stopspam` (hentikan spam yang berjalan — oleh pengirimnya atau admin)
+- **Grup (admin):** `.panel` (panel admin — lihat & atur semua fitur di bawah ini), `.antilink/.antichannel/.antiforward/.antivirtex/.antispam/.antidelete/.antitoxic/.antisticker/.antimedia/.antimention/.antitelepon/.antiemoji/.welcome on|off`, `.intro on|off|list`, `.intro done @user`, `.setwelcome/.setleave`, `.setwarn`, `.addbadword/.delbadword`, `.warn/.resetwarn/.cekwarn @user`, `.listwarn`, `.tagall`, `.hidetag`, `.group open|close`, `.setmsgadmin/.setinfoadmin/.setaddadmin on|off`, `.gcname/.gcdesk`, `.setgcpic` (balas foto)`/.delgcpic/.gcpic`, `.add 628xxx,628yyy`, `.kick/.promote/.demote @user @user2` (banyak sekaligus), `.linkgc/.resetlink`, `.ownergc`, `.requests/.approverequest/.rejectrequest`, `.creategroup Nama | 628xxx,628yyy`, `.joingroup <link/kode>`, `.listgroups`, `.vote`, `.infogrup`, `.leave`, `.spam <jumlah> [@user] <pesan>` (khusus admin grup, maks 25×, delay 3–8 dtk — spam ke user yang ditag, atau ke grup bila tanpa tag), `.stopspam` (hentikan spam yang berjalan — oleh pengirimnya atau admin)
 - **Grup (semua anggota):** `!s` (alias `.s`, `!stiker`, `.sticker` — foto/ViewOnce/dokumen gambar/GIF→stiker), `!a` (alias `.a`, `!sa` — video/GIF/ViewOnce→stiker animasi, + voice note bila ada audio; video bisu tetap jadi stiker tanpa voice note), `.rvo` (buka ViewOnce). Stiker animasi dari video/GIF wajib **5–60 detik** — di bawah 5 dtk atau di atas 1 menit ditolak dengan pesan alasannya
 - **J.A.R.V.I.S Agen Lokal (khusus owner; admin grup untuk atur/info grup):** `.jarvis <perintah>` — agen AI lokal di perangkat, mis. `.jarvis diagnosa`, `.jarvis perbaiki`, `.jarvis aktifkan antilink dan antitoxic di grup ini`, `.jarvis info grup`, `.jarvis kirim pesan ke 628xxx: halo`, `.jarvis spam 5x ke 628xxx: tes`, `.jarvis broadcast: info penting`, `.jarvis backup`, `.jarvis baca file package.json`, `.jarvis cari kode diagnosa`, `.jarvis ganti_kode file=... cari="..." ganti="..."`; `.diagnosa`/`.doctor` dan `.perbaiki`/`.fix` sebagai pintasan; `.jarvis ai <teks>` memaksa Ollama lokal bila aktif. Aksi berisiko (kirim/spam/broadcast/kick/ubah file) minta konfirmasi balas **YA**/**BATAL** (berlaku 2 menit)
 - **J.A.R.V.I.S & Bonus:** `!sysinfo`, `!ip`, `!ping`, `!wiki <topik>`, `!cuaca <kota>`, `!hitung <rumus>`, `!joke`, `!qr <teks/link>`, `!waktu`, `!tr <kode> <teks>` (tanpa kode = ke Indonesia), `!konversi <angka> <dari> <ke>` (panjang/berat/waktu/data/suhu — contoh `!konversi 10 km m`), `!base64 <teks>`, `!unbase64 <kode>`, `!ipinfo [ip/domain]`, `!fakta`, `!quote`
@@ -140,12 +140,12 @@ cp .env.example .env
 
 Bot yang sama bisa berjalan **di dalam HP Android** lewat APK — bukan lewat Termux/server. Di dalam APK sudah terbundel runtime Node.js, lalu bot dijalankan oleh **Foreground Service**: bot tetap hidup di latar belakang (termasuk saat layar mati dan setelah aplikasi ditutup), ada notifikasi “WA Bot Terminal berjalan” selama bot aktif, dan bot menyala lagi **otomatis setelah HP reboot** bila terakhir ditekan **Mulai Bot**.
 
-> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.12.8-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.8-android1).
+> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.12.9-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.9-android1).
 
 ### Unduh & install (cara paling mudah, tanpa build)
 
 1. Buka halaman **[Releases](https://github.com/Husein761/wa-bot-all-in-one/releases)**.
-2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.12.8-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.8-android1) (±133 MB).
+2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.12.9-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.9-android1) (±133 MB).
 3. Ketuk file APK dari file manager → **Install**. Bila Android meminta izin “install dari sumber tak dikenal”, izinkan sekali untuk aplikasi file manager kamu (ini pengaturan standar Android untuk semua APK di luar Play Store).
 
 APK ini **universal — satu file untuk semua perangkat**:
@@ -167,7 +167,7 @@ adb install -r wa-bot-terminal.apk
 3. Setelah terhubung, tutup aplikasi — **bot tetap berjalan di latar belakang**. Berhentikan dari tombol **Stop** di aplikasi atau dari notifikasi yang sedang tampil.
 4. **Update ke versi baru cukup install menimpa** file APK baru — sesi WhatsApp & konfigurasi bot tidak hilang.
 
-APK **v1.12.8-android1** membundel bot v1.12.8 lengkap: J.A.R.V.I.S agen AI lokal, TUI terminal (desktop), serta dashboard web semua fitur terminal `[1]`–`[13]` + unggah/unduh berkas dan Web WA bergaya WhatsApp di `/wa`. Di HP, buka `http://127.0.0.1:3000` (dashboard) atau `http://127.0.0.1:3000/wa` (Web WA) di browser saat bot berjalan.
+APK **v1.12.9-android1** membundel bot v1.12.9 lengkap: J.A.R.V.I.S agen AI lokal, TUI terminal (desktop), serta dashboard web semua fitur terminal `[1]`–`[13]` + unggah/unduh berkas dan Web WA bergaya WhatsApp di `/wa`. Di HP, buka `http://127.0.0.1:3000` (dashboard) atau `http://127.0.0.1:3000/wa` (Web WA) di browser saat bot berjalan.
 
 ### Batasan v1
 
@@ -189,11 +189,17 @@ KiosPanel menjalankan project Node.js di container dan menyediakan Start/Stop, c
 3. Di variabel panel, set `WA_SESSION_DIR=./wa-sesi-pribadi` agar sesi login berada dalam folder project yang ikut tersimpan; bila folder persisten panel khusus tersedia, arahkan variabel ini ke folder tersebut. Set `WA_DASHBOARD_TOKEN` ke rahasia acak yang panjang. Opsional: set `WA_DASHBOARD_PORT` ke **port internal** yang dibuka di tab Network; jika kosong, bot memakai `PORT`, lalu `SERVER_PORT`, lalu `3000`.
 4. Bila token tersedia dan `WA_DASHBOARD_HOST` tidak diatur, dashboard otomatis bind ke `0.0.0.0` agar bisa dicapai melalui port/domain panel. Tanpa token dashboard hanya bind ke `127.0.0.1`; server menolak bind publik tanpa token. Buka URL port/domain yang ditampilkan panel dan tambahkan `?token=<WA_DASHBOARD_TOKEN>`; Web WA tersedia di `/wa`. HTTPS/domain tetap diatur oleh panel, bukan oleh bot.
 5. Klik **Start**, buka console/log dan scan QR dari WhatsApp. Jika memilih Pairing Code, set `WA_BOT_METODE=2` dan `WA_BOT_PAIRING_NUMBER=628…`; akun default `akun_utama`, atau set `WA_BOT_AKUN` untuk nama sesi lain.
+6. Untuk wajib intro di grup, admin jalankan `.intro on` (atau `.panel intro on`). Bot mendeteksi perkenalan berlabel seperti `Nama`, `Umur`, `Domisili`, `Hobi`; anggota yang belum terdeteksi akan dikeluarkan setelah 24 jam jika bot masih admin. Daftar pending: `.intro list`; admin bisa menandai manual dengan `.intro done @user`.
+7. Status intro, konfigurasi grup, warn, skor/game, dan progres RPG disimpan di `groups_config.json` pada folder project. Jangan hapus/overwrite file ini saat update; aktifkan backup project ke GitHub di KiosPanel atau unduh backup dari dashboard agar data pulih setelah pemulihan/redeploy.
 
 Untuk paket kecil **100% vCPU / 1 GB RAM / 3 GB storage**, jangan memasang Whisper/Ollama kecuali benar-benar dibutuhkan. Dashboard menghentikan polling saat tab browser tersembunyi; unggahan/media punya batas ukuran, dan file sementara lama dibersihkan berkala. `npm ci` cukup dijalankan sekali bila `node_modules` tersimpan antar-restart.
 
 ## ⚙️ Konfigurasi Grup
-Pengaturan per-grup tersimpan di `groups_config.json` (dibuat otomatis). Bisa diubah dari menu terminal **[3]** atau lewat perintah `.`-di chat.
+Pengaturan per-grup tersimpan di `groups_config.json` (dibuat otomatis dan dipertahankan setelah restart). File yang sama menyimpan daftar anggota pending intro, warn, skor game, dan progres RPG. Bisa diubah dari menu terminal **[3]**, dashboard, atau lewat perintah `.` di chat.
+
+### Intro Wajib yang Persisten
+
+Aktifkan oleh admin grup dengan **`.intro on`** atau **`.panel intro on`**. Anggota baru masuk ke daftar pending di `groups_config.json`; format intro dikenali otomatis dari awalan `Intro/Perkenalan` atau minimal dua label data (mis. `Nama:`, `Umur:`, `Domisili:`, `Hobi:`). Saat terdeteksi, status pending dihapus dan bot memberi konfirmasi. Jika belum intro setelah 24 jam, bot mengeluarkan anggota pada pemindaian berkala—hanya saat bot benar-benar admin. Gunakan **`.intro list`** untuk melihat yang belum intro, **`.intro done @user`** untuk menandai manual, dan **`.intro off`** untuk menghentikan pencatatan anggota baru/auto-kick tanpa menghapus daftar pending; anggota pending masih bisa menyelesaikan intro. Semua status bertahan saat bot/container restart selama `groups_config.json` tetap disimpan.
 
 ### 🖥️ Panel Admin (`.panel`)
 Ketik **`.panel`** di grup — khusus admin. Alias lama **`.penel`** tetap diterima agar kebiasaan lama tidak rusak. Panel menampilkan status semua fitur dan cara mengubahnya, misalnya `.panel antilink on`, `.panel kicklink on`, `.panel autoapprove on`, `.panel welcome off`; `.panel reset` mematikan semua fitur panel. Daftar pilihan aturan yang bisa diaktifkan satu per satu:
@@ -239,6 +245,12 @@ Terinspirasi [OpenJarvis](https://github.com/open-jarvis/OpenJarvis): **lokal du
 npm run check   # validasi sintaks semua file JS
 npm test        # unit test (node --test) + npm run check
 ```
+
+## 📝 Changelog — v1.12.9
+- **Wajib intro persisten (`opsi3_grup.js`, `groups_config.json`):** `.intro on` / `.panel intro on` mengingat anggota baru yang belum intro, mendeteksi format perkenalan (awalan Intro/Perkenalan atau minimal dua label seperti Nama/Umur/Domisili/Hobi), menghapus status pending setelah terdeteksi, dan auto-kick setelah 24 jam jika bot admin. `.intro list` melihat daftar, `.intro done @user` menandai manual, `.intro off` menghentikan pencatatan anggota baru/auto-kick tanpa menghapus pending; intro anggota pending tetap dikenali. `.welcome on` pada template bawaan ikut mengaktifkan wajib intro; config lama dengan template bawaan dimigrasikan. Data tersimpan atomik dan bertahan setelah restart.
+- **KiosPanel & backup:** dokumentasi GitHub menjelaskan agar `groups_config.json` tetap berada di folder project dan dicadangkan lewat GitHub/dashboard. Backup kini mengikuti `WA_GROUPS_CONFIG` bila path itu dikonfigurasi.
+- **Bug sesi grup:** cache metadata kini terkait socket aktif; ganti akun/reconnect tidak menggunakan status admin dari koneksi lama.
+- **Verifikasi:** 163 test lulus, 0 gagal/skip; `npm run check` lulus. APK Android `v1.12.9-android1` (versionCode 17) dibangun ulang sesuai aturan repo: [rilis dan snapshot source](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.9-android1).
 
 ## 📝 Changelog — v1.12.8
 - **KiosPanel/container headless:** startup non-TTY otomatis memakai `akun_utama`/sesi pertama (`WA_BOT_AKUN` untuk memilih), meminta QR tanpa prompt, dan tidak berhenti saat stdin EOF; Pairing Code dapat dikonfigurasi via env. `WA_SESSION_DIR` kini konsisten untuk runtime, backup, dan diagnosa, dengan fallback aman bila HOME default tidak bisa ditulis.

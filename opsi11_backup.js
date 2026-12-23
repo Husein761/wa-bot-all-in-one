@@ -116,7 +116,7 @@ function stempelWaktu(d = new Date()) {
 // Mengembalikan { filePath, ukuranByte, jumlahBerkas }.
 async function buatBackup(opsi = {}) {
   const dirSesi = opsi.dirSesi || dirSesiEfektif();
-  const fileConfig = opsi.fileConfig || path.join(__dirname, 'groups_config.json');
+  const fileConfig = opsi.fileConfig || process.env.WA_GROUPS_CONFIG || path.join(__dirname, 'groups_config.json');
   const fileEnv = opsi.fileEnv !== undefined ? opsi.fileEnv : path.join(__dirname, '.env');
   const dirKeluar = opsi.dirKeluar || path.join(__dirname, 'backup');
   const tanggal = opsi.tanggal || new Date();
