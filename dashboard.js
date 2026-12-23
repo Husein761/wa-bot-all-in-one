@@ -219,6 +219,11 @@ function asalLintasOrigin(req, originDiizinkan) {
   let u;
   try { u = new URL(origin); } catch (_) { return true; }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return true;
+  // Browser modern menandai POST dari halaman sendiri sebagai same-origin.
+  // Ini tetap benar saat reverse proxy/tunnel menulis ulang Host tanpa
+  // meneruskan X-Forwarded-Host/Forwarded; header ini tak bisa dipalsukan
+  // oleh form/fetch lintas situs (yang selalu cross-site).
+  if (site === 'same-origin') return false;
   const hostOrigin = u.host.toLowerCase();
   for (const host of daftarHostPermintaan(req)) {
     if (normalisasiHostHeader(host, u.protocol) === hostOrigin) return false;
@@ -2065,6 +2070,13 @@ async function buatServerDashboard(opsi = {}) {
         return teksRes(res, 401, '401 Unauthorized — sertakan ?token=… atau header x-dashboard-token');
       }
       if (req.method !== 'GET' && req.method !== 'HEAD' && asalLintasOrigin(req, originDiizinkan)) {
+        try {
+          log('[DASHBOARD] Tolak POST lintas situs: ' + req.method + ' ' + url.pathname +
+            ' origin=' + (req.headers.origin || '-') +
+            ' host=' + (req.headers.host || '-') +
+            ' x-forwarded-host=' + (req.headers['x-forwarded-host'] || '-') +
+            ' sec-fetch-site=' + (req.headers['sec-fetch-site'] || '-'));
+        } catch (_) {}
         return url.pathname.startsWith('/api/')
           ? jsonRes(res, 403, { pesan: '403 Origin tidak dikenal (tolak POST lintas situs)' })
           : teksRes(res, 403, '403 Origin tidak dikenal (tolak POST lintas situs)');

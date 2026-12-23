@@ -141,6 +141,15 @@ test('dashboard UI: POST lewat reverse proxy diterima, origin asing & cross-site
   assert.equal((await kirim('10:03', {
     Origin: 'https://publik.example', Forwarded: 'for=10.0.0.1;proto=https;host=publik.example'
   })).status, 201, 'header Forwarded host juga dikenali');
+  assert.equal((await kirim('10:10', {
+    Origin: 'https://publik.example', 'Sec-Fetch-Site': 'same-origin'
+  })).status, 201, 'reverse proxy tanpa X-Forwarded-Host: POST same-origin browser tetap diterima');
+  assert.equal((await kirim('10:11', {
+    Origin: 'https://publik.example', 'Sec-Fetch-Site': 'same-site'
+  })).status, 403, 'same-site lintas origin tetap ditolak');
+  assert.equal((await kirim('10:12', {
+    Origin: 'null', 'Sec-Fetch-Site': 'same-origin'
+  })).status, 403, 'Origin null tetap ditolak walau same-origin');
   assert.equal((await kirim('10:04', {
     Origin: 'https://evil.example', 'X-Forwarded-Host': 'publik.example'
   })).status, 403, 'origin asing tetap ditolak');

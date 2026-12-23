@@ -342,9 +342,26 @@ test('web_wa: terintegrasi dengan token dashboard, origin CSRF, dan callback hub
   assert.equal(app.status, 200);
   assert.match(await app.text(), /id="daftarChat"/);
 
+  // Reverse proxy menulis ulang Host tanpa X-Forwarded-Host: browser tetap
+  // mengirim Sec-Fetch-Site: same-origin sehingga form login Web WA lolos.
+  const lewatProxy = await fetch(dasar + '/wa/login?token=tok-wa', {
+    method: 'POST', redirect: 'manual',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Origin: 'https://publik.example',
+      'Sec-Fetch-Site': 'same-origin'
+    },
+    body: ''
+  });
+  assert.equal(lewatProxy.status, 303, 'POST login same-origin lewat proxy tidak lagi 403');
+  assert.match(lewatProxy.headers.get('location') || '', /^\/wa\?token=tok-wa/);
+
   const lintas = await fetch(dasar + '/wa/login?token=tok-wa', {
     method: 'POST', redirect: 'manual',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: 'https://evil.example' }, body: ''
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Origin: 'https://evil.example', 'Sec-Fetch-Site': 'cross-site'
+    }, body: ''
   });
   assert.equal(lintas.status, 403, 'POST lintas origin tetap ditolak');
 
