@@ -14,7 +14,7 @@ const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, hasilSarin
 const { uraiEnv, muatEnv } = require('../env');
 const { kirimPesanAman } = require('../opsi1_pesan');
 const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
-const { loadG, getG, updG, peekG, ambilMetadataGrup, invalidasiMetadataGrup, prosesGrup, prosesMenuPrivat, teksMenuWA, botAdalahAdmin, labelStatusAksiPeserta, kodeInviteDariTeks, grupSudahExpired, teksStatusExpired, tanggalAkhirExpired } = require('../opsi3_grup');
+const { loadG, getG, updG, peekG, ambilMetadataGrup, invalidasiMetadataGrup, prosesGrup, prosesMenuPrivat, teksMenuWA, botAdalahAdmin, labelStatusAksiPeserta, kodeInviteDariTeks, grupSudahExpired, teksStatusExpired, tanggalAkhirExpired, PESAN_WELCOME_BAWAAN, PESAN_LEAVE_BAWAAN, isiTemplatePesan, migrasiTemplateGrup } = require('../opsi3_grup');
 const { kirimSpam, prosesSpam, adaSpamAktif } = require('../opsi5_spam');
 const { mediaDariPesan, teksPesan, perintahStiker, webpDariFoto, webpDanAudioDariVideo, prosesStiker, cekDurasiAnimasi, durasiDariBuffer } = require('../opsi2_stiker');
 const { execFileSync, spawnSync } = require('node:child_process');
@@ -703,6 +703,30 @@ test('grup: is_allowed=false -> pesan dikonsumsi prosesGrup, tool lain diam', as
   assert.equal(r.hasil, true);
   assert.equal(sock.sent.length, 0);
   updG(JID_GRUP_UJI, { is_allowed: true });
+});
+
+test('grup: template welcome/leave bawaan terisi @user dan nama grup', () => {
+  assert.ok(PESAN_WELCOME_BAWAAN.includes('Halo @user, selamat datang di [Nama Grup]! 👋'));
+  assert.ok(PESAN_WELCOME_BAWAAN.includes('⚠️ WAJIB INTRO SEBELUM NIMBRUNG! ⚠️'));
+  assert.ok(PESAN_WELCOME_BAWAAN.includes('Selamat bergabung dan selamat berbaur! 🔥'));
+  assert.ok(PESAN_WELCOME_BAWAAN.endsWith('╰────────────────────────╯'));
+  assert.ok(PESAN_LEAVE_BAWAAN.includes('@user telah meninggalkan grup [Nama Grup].'));
+  assert.ok(PESAN_LEAVE_BAWAAN.includes('Sampai jumpa lagi! 👋'));
+  assert.ok(PESAN_LEAVE_BAWAAN.endsWith('╰───────────────────────╯'));
+
+  const w = isiTemplatePesan(PESAN_WELCOME_BAWAAN, '628123456789', 'Grup Uji');
+  assert.ok(w.includes('Halo @628123456789, selamat datang di Grup Uji!'));
+  assert.ok(!w.includes('@user') && !w.includes('[Nama Grup]'));
+  const l = isiTemplatePesan(PESAN_LEAVE_BAWAAN, '628123456789', 'Grup Uji');
+  assert.ok(l.includes('@628123456789 telah meninggalkan grup Grup Uji.'));
+  assert.ok(!l.includes('@user') && !l.includes('[Nama Grup]'));
+  assert.equal(isiTemplatePesan('Halo @{user} di {group}', '628123', 'Grup Lama'), 'Halo @628123 di Grup Lama');
+
+  const data = { 'a@g.us': { welcome_msg: 'Selamat datang @{user} di {group}!', leave_msg: 'Sampai jumpa @{user}.' } };
+  assert.equal(migrasiTemplateGrup(data), true);
+  assert.equal(data['a@g.us'].welcome_msg, PESAN_WELCOME_BAWAAN);
+  assert.equal(data['a@g.us'].leave_msg, PESAN_LEAVE_BAWAAN);
+  assert.equal(migrasiTemplateGrup(data), false, 'migrasi idempoten');
 });
 
 test('nama grup: updG/getG tanpa nama tidak menimpa nama asli WA', () => {

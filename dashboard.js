@@ -279,8 +279,8 @@ function kartuGrupHtml(g, token) {
           <label>Max Warn (1-100)<input type="number" name="max_warns" min="1" max="100" required value="${escHtml(g.max_warns)}"></label>
           <label>Masa Aktif / Expired (kosong = permanen)<input type="date" name="expired_date" value="${escHtml(g.expired)}"></label>
         </div>
-        <label>Pesan Welcome<textarea name="welcome_msg" rows="2" maxlength="500" placeholder="(kosong = tidak ada sambutan khusus)">${escHtml(g.welcome_msg)}</textarea></label>
-        <label>Pesan Leave<textarea name="leave_msg" rows="2" maxlength="500" placeholder="(kosong = tidak ada pesan keluar khusus)">${escHtml(g.leave_msg)}</textarea></label>
+        <label>Pesan Welcome<textarea name="welcome_msg" rows="2" maxlength="500" placeholder="(kosong = tidak ada sambutan khusus; @user & [Nama Grup] terisi otomatis)">${escHtml(g.welcome_msg)}</textarea></label>
+        <label>Pesan Leave<textarea name="leave_msg" rows="2" maxlength="500" placeholder="(kosong = tidak ada pesan keluar khusus; @user & [Nama Grup] terisi otomatis)">${escHtml(g.leave_msg)}</textarea></label>
         <label>Badwords (pisah koma, untuk Anti-Toxic)<textarea name="badwords" rows="2" maxlength="1000" placeholder="contoh: kata1, kata2">${escHtml(g.badwords)}</textarea></label>
         <button type="submit">Simpan Pengaturan Grup</button>
       </form>

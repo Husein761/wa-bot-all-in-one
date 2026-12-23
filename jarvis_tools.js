@@ -10,7 +10,8 @@ const path = require('path');
 const { jidDariTarget, tanggalYmdValid, ambilStatistik, normalisasiNomor } = require('./util');
 const {
   loadG, getG, updG, peekG, ambilMetadataGrup, botAdalahAdmin,
-  jalankanAksiPeserta, namaGrupBermakna
+  jalankanAksiPeserta, namaGrupBermakna,
+  PESAN_WELCOME_BAWAAN, PESAN_LEAVE_BAWAAN
 } = require('./opsi3_grup');
 const { kirimPesanAman } = require('./opsi1_pesan');
 const { kirimSpam, hentikanSemuaSpam, adaSpamAktif, spinTeks } = require('./opsi5_spam');
@@ -433,8 +434,8 @@ daftarkan({
         const on = normalOnOff(nilai);
         if (on === null) return { ok: false, teks: '⚠️ Nilai welcome harus on/off.' };
         if (on) {
-          perubahan.welcome_msg = 'Selamat datang @{user} di {group}!';
-          perubahan.leave_msg = 'Sampai jumpa @{user}.';
+          perubahan.welcome_msg = PESAN_WELCOME_BAWAAN;
+          perubahan.leave_msg = PESAN_LEAVE_BAWAAN;
         } else {
           perubahan.welcome_msg = '';
           perubahan.leave_msg = '';

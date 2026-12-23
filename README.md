@@ -140,12 +140,12 @@ cp .env.example .env
 
 Bot yang sama bisa berjalan **di dalam HP Android** lewat APK — bukan lewat Termux/server. Di dalam APK sudah terbundel runtime Node.js, lalu bot dijalankan oleh **Foreground Service**: bot tetap hidup di latar belakang (termasuk saat layar mati dan setelah aplikasi ditutup), ada notifikasi “WA Bot Terminal berjalan” selama bot aktif, dan bot menyala lagi **otomatis setelah HP reboot** bila terakhir ditekan **Mulai Bot**.
 
-> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.12.6-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.6-android1).
+> Catatan soal source: folder `android-app/` & `scripts/` **sengaja tidak disimpan di repo** (sudah dihapus dari `main` sesuai permintaan pemilik). Snapshot source yang dipakai membangun APK ini ada di tag [`v1.12.7-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.7-android1).
 
 ### Unduh & install (cara paling mudah, tanpa build)
 
 1. Buka halaman **[Releases](https://github.com/Husein761/wa-bot-all-in-one/releases)**.
-2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.12.6-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.6-android1) (±133 MB).
+2. Unduh **`wa-bot-terminal.apk`** dari rilis terbaru — saat ini [`v1.12.7-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.7-android1) (±133 MB).
 3. Ketuk file APK dari file manager → **Install**. Bila Android meminta izin “install dari sumber tak dikenal”, izinkan sekali untuk aplikasi file manager kamu (ini pengaturan standar Android untuk semua APK di luar Play Store).
 
 APK ini **universal — satu file untuk semua perangkat**:
@@ -170,7 +170,7 @@ adb install -r wa-bot-terminal.apk
 3. Setelah terhubung, tutup aplikasi — **bot tetap berjalan di latar belakang**. Berhentikan dari tombol **Stop** di aplikasi atau dari notifikasi yang sedang tampil.
 4. **Update ke versi baru cukup install menimpa** file APK baru — sesi WhatsApp & konfigurasi bot tidak hilang.
 
-APK **v1.12.6-android1** membundel bot v1.12.6 lengkap: J.A.R.V.I.S agen AI lokal, TUI terminal (desktop), serta dashboard web semua fitur terminal `[1]`–`[13]` + unggah/unduh berkas dan Web WA bergaya WhatsApp di `/wa`. Di HP, buka `http://127.0.0.1:3000` (dashboard) atau `http://127.0.0.1:3000/wa` (Web WA) di browser saat bot berjalan.
+APK **v1.12.7-android1** membundel bot v1.12.7 lengkap: J.A.R.V.I.S agen AI lokal, TUI terminal (desktop), serta dashboard web semua fitur terminal `[1]`–`[13]` + unggah/unduh berkas dan Web WA bergaya WhatsApp di `/wa`. Di HP, buka `http://127.0.0.1:3000` (dashboard) atau `http://127.0.0.1:3000/wa` (Web WA) di browser saat bot berjalan.
 
 ### Batasan v1
 
@@ -230,6 +230,13 @@ Terinspirasi [OpenJarvis](https://github.com/open-jarvis/OpenJarvis): **lokal du
 npm run check   # validasi sintaks semua file JS
 npm test        # unit test (node --test) + npm run check
 ```
+
+## 📝 Changelog — v1.12.7
+- **Template Pesan Welcome & Leave baru (`opsi3_grup.js`, `jarvis_tools.js`, `dashboard.js`):** default saat mengaktifkan `.welcome on` / `.panel welcome on` / J.A.R.V.I.S `welcome on` kini memakai template lengkap bergaya border:
+  - **Welcome:** `╭── • 𝐖𝐄𝐋𝐂𝐎𝐌𝐄 & 𝐈𝐍𝐓𝐑𝐎 • ──╮` berisi `Halo @user, selamat datang di [Nama Grup]!`, aturan WAJIB INTRO, format perkenalan, dan aturan utama.
+  - **Leave:** `╭── • 𝐌𝐄𝐌𝐁𝐄𝐑 𝐊𝐄𝐋𝐔𝐀𝐑 • ──╮` berisi `@user telah meninggalkan grup [Nama Grup].` dan ucapan terima kasih.
+  Placeholder `@user`/`{user}` otomatis diganti mention `@nomor` (masuk `mentions` WhatsApp) dan `[Nama Grup]`/`{group}` diganti nama grup asli saat anggota bergabung/keluar. Config grup yang masih menyimpan template lama (`Selamat datang @{user} di {group}!` / `Sampai jumpa @{user}.`) otomatis dimigrasikan saat dimuat tanpa menimpa pesan custom. Placeholder field dashboard ikut menjelaskan token otomatis ini.
+- **APK Android `v1.12.7-android1`:** `versionCode` 15, `versionName` `1.12.7-android1`, dibangun ulang dengan perubahan di atas (rilis: [`v1.12.7-android1`](https://github.com/Husein761/wa-bot-all-in-one/releases/tag/v1.12.7-android1), snapshot source build di tag tersebut). Tes: 151 test.
 
 ## 📝 Changelog — v1.12.6
 - **Dashboard Video Lirik kini cukup unggah lagu (`dashboard.js`, `test/dashboard-lengkap.test.js`):** panel **Buat Video Lirik** tidak lagi menampilkan pilihan **Sumber Lirik**, input berkas `.lrc`/`.srt`/`.txt`, textarea lirik, atau kolom jeda. Pengguna cukup memilih berkas audio/video, judul opsional, gaya, dan ukuran; UI mengunggah audio saja lalu server otomatis mentranskripsi lirik memakai `whisper` (`transkripOtomatis`) sebelum render MP4 9:16. `POST /api/video/render` kini memakai `sumber: 'whisper'` sebagai default bila field `sumber` tidak dikirim, dengan pesan jelas (503) bila binary `whisper` belum terinstall. Mode manual lama (`lrc`/`srt`/`teks`/`ketik`) tetap didukung di API untuk kompatibilitas.

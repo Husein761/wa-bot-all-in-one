@@ -4,6 +4,52 @@ const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
 const { streamKeBuffer, escapeRegExp, normalisasiNomor, tanggalYmdValid, normJid: normJidUtil } = require('./util');
 const { bukaWrapper, teksPesan } = require('./opsi2_stiker');
 
+// Template bawaan pesan Welcome & Leave. Placeholder yang didukung saat dikirim:
+// {user} / @user -> tag @nomor (masuk mentions), {group} / [Nama Grup] -> nama grup.
+const PESAN_WELCOME_BAWAAN = `╭── • 𝐖𝐄𝐋𝐂𝐎𝐌𝐄 & 𝐈𝐍𝐓𝐑𝐎 • ──╮
+Halo @user, selamat datang di [Nama Grup]! 👋
+⚠️ WAJIB INTRO SEBELUM NIMBRUNG! ⚠️
+Biar nggak dianggap penyusup atau bot nyasar, silakan salin dan isi format perkenalan di bawah ini:
+▸ Nama Panggilan :
+▸ Umur :
+▸ Domisili :
+▸ Hobi / Kesibukan :
+📌 Aturan Utama:
+• Wajib mematuhi peraturan di deskripsi grup.
+• No intro = Auto kick (batas waktu 1x24 jam).
+Selamat bergabung dan selamat berbaur! 🔥
+╰────────────────────────╯`;
+const PESAN_LEAVE_BAWAAN = `╭── • 𝐌𝐄𝐌𝐁𝐄𝐑 𝐊𝐄𝐋𝐔𝐀𝐑 • ──╮
+@user telah meninggalkan grup [Nama Grup].
+Terima kasih atas partisipasinya selama berada di grup ini. Sampai jumpa lagi! 👋
+╰───────────────────────╯`;
+const LEGACY_WELCOME_BAWAAN = 'Selamat datang @{user} di {group}!';
+const LEGACY_LEAVE_BAWAAN = 'Sampai jumpa @{user}.';
+
+// Ganti placeholder template dengan @nomor (tanpa @) dan nama grup asli.
+// Mendukung gaya lama {user}/{group} sekaligus gaya template baru @user/[Nama Grup].
+function isiTemplatePesan(teks, tag, namaGrup) {
+  const nomor = String(tag || '').replace(/^@+/, '');
+  const grup = String(namaGrup || '');
+  return String(teks || '')
+    .replace(/\{user\}/gi, () => nomor)
+    .replace(/@user\b/gi, () => '@' + nomor)
+    .replace(/\{group\}/gi, () => grup)
+    .replace(/\[Nama Grup\]/gi, () => grup);
+}
+
+// Migrasi sekali saat config lama masih berisi template bawaan versi sebelumnya.
+function migrasiTemplateGrup(data) {
+  let berubah = false;
+  if (!data || typeof data !== 'object') return false;
+  for (const g of Object.values(data)) {
+    if (!g || typeof g !== 'object') continue;
+    if (g.welcome_msg === LEGACY_WELCOME_BAWAAN) { g.welcome_msg = PESAN_WELCOME_BAWAAN; berubah = true; }
+    if (g.leave_msg === LEGACY_LEAVE_BAWAAN) { g.leave_msg = PESAN_LEAVE_BAWAAN; berubah = true; }
+  }
+  return berubah;
+}
+
 // Path dibaca dari env saat DIPAKAI (bukan sekali saat modul dimuat) — pola yang
 // sama dengan binary*() di opsi lain: muatEnv/tes yang mengeset
 // WA_GROUPS_CONFIG setelah require tetap dihormati.
@@ -37,6 +83,7 @@ function _muatCfgDariDisk() {
     } catch (_) {}
     _cfg = {};
   }
+  if (migrasiTemplateGrup(_cfg)) saveG(_cfg);
   _cfgMtime = _mtimeCfg();
   return _cfg;
 }
@@ -434,8 +481,8 @@ function teksMenuWA() {
     "• *.antivirtex on/off* — Cegah pesan panjang/bug",
     "• *.antidelete on/off* — Lihat pesan yang dihapus",
     "• *.welcome on/off* — Pesan sambutan masuk/keluar",
-    "• *.setwelcome <teks>* — Ubah teks welcome ({user}, {group})",
-    "• *.setleave <teks>* — Ubah teks leave ({user}, {group})",
+    "• *.setwelcome <teks>* — Ubah teks welcome (@user/{user}, [Nama Grup]/{group} otomatis terisi)",
+    "• *.setleave <teks>* — Ubah teks leave (@user/{user}, [Nama Grup]/{group} otomatis terisi)",
     "• *.setwarn <angka>* — Atur batas warn sebelum kick",
     "• *.addbadword <kata>* — Tambah kata terlarang",
     "• *.delbadword <kata>* — Hapus kata terlarang",
@@ -695,7 +742,7 @@ async function prosesGrup(sock, msg, log = console.log) {
       const onOff = (tokenPanel[1] || '').toLowerCase();
       if (namaPanel === 'welcome') {
         if (!['on', 'off'].includes(onOff)) { await kirimPanel('Format: *.panel welcome on* atau *.panel welcome off*'); return true; }
-        if (onOff === 'on') updG(jid, { welcome_msg: 'Selamat datang @{user} di {group}!', leave_msg: 'Sampai jumpa @{user}.' });
+        if (onOff === 'on') updG(jid, { welcome_msg: PESAN_WELCOME_BAWAAN, leave_msg: PESAN_LEAVE_BAWAAN });
         else updG(jid, { welcome_msg: '', leave_msg: '' });
         await kirimPanel('✅ Fitur *welcome*: ' + (onOff === 'on' ? 'AKTIF (ON)' : 'NONAKTIF (OFF)'));
         return true;
@@ -805,7 +852,7 @@ async function prosesGrup(sock, msg, log = console.log) {
         updG(jid, { welcome_msg: '', leave_msg: '' });
         await sock.sendMessage(jid, { text: '✅ Welcome & Leave Message dimatikan.' });
       } else if (prm.toLowerCase() === 'on') {
-        updG(jid, { welcome_msg: 'Selamat datang @{user} di {group}!', leave_msg: 'Sampai jumpa @{user}.' });
+        updG(jid, { welcome_msg: PESAN_WELCOME_BAWAAN, leave_msg: PESAN_LEAVE_BAWAAN });
         await sock.sendMessage(jid, { text: '✅ Welcome & Leave Message diaktifkan.' });
       } else {
         await sock.sendMessage(jid, { text: 'Gunakan *.welcome on* / *.welcome off* atau *.setwelcome <teks>*' });
@@ -1371,8 +1418,8 @@ if (action === 'join_request') {
 if (st.auto_approve && botAdalahAdmin(meta, sock) !== false) await aksiRequests(sock, id, [jidUser], 'approve').catch(() => {});
 continue;
 }
-if (action === 'add' && st.welcome_msg) await sock.sendMessage(id, { text: st.welcome_msg.replace(/{user}/g, tag).replace(/{group}/g, gn), mentions: [jidUser] }).catch(() => {});
-if (action === 'remove' && st.leave_msg) await sock.sendMessage(id, { text: st.leave_msg.replace(/{user}/g, tag).replace(/{group}/g, gn), mentions: [jidUser] }).catch(() => {});
+if (action === 'add' && st.welcome_msg) await sock.sendMessage(id, { text: isiTemplatePesan(st.welcome_msg, tag, gn), mentions: [jidUser] }).catch(() => {});
+if (action === 'remove' && st.leave_msg) await sock.sendMessage(id, { text: isiTemplatePesan(st.leave_msg, tag, gn), mentions: [jidUser] }).catch(() => {});
 }
 }
-module.exports = { loadG, getG, updG, saveG, peekG, namaGrupBermakna, sameUser, normJid, prosesGrup, prosesMenuPrivat, teksMenuWA, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, botAdalahAdmin, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks, grupSudahExpired, tanggalAkhirExpired, teksStatusExpired, tanganiGrupExpired, prosesGrupKedaluwarsa, DEFAULT_BADWORDS };
+module.exports = { loadG, getG, updG, saveG, peekG, namaGrupBermakna, sameUser, normJid, prosesGrup, prosesMenuPrivat, teksMenuWA, prosesMemberGrup, prosesPesanDihapus, prosesPermintaanGabung, ambilMetadataGrup, invalidasiMetadataGrup, botAdalahAdmin, labelStatusAksiPeserta, jalankanAksiPeserta, kodeInviteDariTeks, grupSudahExpired, tanggalAkhirExpired, teksStatusExpired, tanganiGrupExpired, prosesGrupKedaluwarsa, DEFAULT_BADWORDS, PESAN_WELCOME_BAWAAN, PESAN_LEAVE_BAWAAN, isiTemplatePesan, migrasiTemplateGrup };
