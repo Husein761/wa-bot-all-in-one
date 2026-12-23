@@ -57,6 +57,22 @@ async function masukForm(dasar, token, headers = {}) {
   });
 }
 
+test('web_wa: toko chat punya batas memori chat/pesan/teks', () => {
+  const toko = buatTokoChatWa();
+  const teksPanjang = 'x'.repeat(5000);
+  for (let c = 0; c < 101; c++) {
+    const jid = '628' + String(c).padStart(9, '0') + '@s.whatsapp.net';
+    toko.catatPesan({ jid, id: 'awal', teks: 'awal', waktu: c * 1000 });
+  }
+  const jidTerbaru = '628' + String(100).padStart(9, '0') + '@s.whatsapp.net';
+  for (let p = 0; p < 101; p++) toko.catatPesan({ jid: jidTerbaru, id: 'm' + p, teks: teksPanjang, waktu: 100000 + p });
+  const chats = toko.daftarChat();
+  assert.equal(chats.length, 100);
+  const pesan = toko.ambilPesan(jidTerbaru);
+  assert.equal(pesan.length, 100);
+  assert.equal(pesan.at(-1).teks.length, 4000);
+});
+
 test('web_wa: ekstraksi teks pesan Baileys & toko chat dedupe/urut', () => {
   assert.equal(ekstrakTeksPesan({ conversation: 'halo' }), 'halo');
   assert.equal(ekstrakTeksPesan({ extendedTextMessage: { text: 'tes' } }), 'tes');

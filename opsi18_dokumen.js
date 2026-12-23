@@ -73,17 +73,31 @@ async function kompresPdfGs(fileIn, fileOut) {
   await run('gs', ['-sDEVICE=pdfwrite', '-dCompatibilityLevel=1.5', '-dPDFSETTINGS=/ebook', '-dNOPAUSE', '-dQUIET', '-dBATCH', '-sOutputFile=' + fileOut, fileIn], 180000);
 }
 
-const pendingMerge = new Map(); // kunci -> { berkas:[], kedaluwarsa }
+const pendingMerge = new Map(); // kunci -> { berkas:[], ukuranByte, kedaluwarsa }
 const MERGE_TTL_MS = 10 * 60 * 1000;
-function ambilPendingMerge(kunci, kini = Date.now()) {
-  const p = pendingMerge.get(kunci);
-  if (!p) return null;
-  if (kini > p.kedaluwarsa) {
-    for (const f of p.berkas) { try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch (_) {} }
-    pendingMerge.delete(kunci);
-    return null;
+const MERGE_MAKS_BERKAS_PER_PENGGUNA = 5;
+const MERGE_MAKS_BYTE_PER_PENGGUNA = 100 * 1024 * 1024;
+const MERGE_MAKS_PENGGUNA = 20;
+const MERGE_MAKS_BYTE_GLOBAL = 256 * 1024 * 1024;
+function hapusBerkasPendingMerge(p) {
+  for (const f of p?.berkas || []) { try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch (_) {} }
+}
+function bersihkanPendingMerge(kini = Date.now()) {
+  for (const [k, p] of pendingMerge) {
+    if (kini > p.kedaluwarsa) {
+      hapusBerkasPendingMerge(p);
+      pendingMerge.delete(k);
+    }
   }
-  return p;
+}
+function ukuranPendingMergeGlobal() {
+  let total = 0;
+  for (const p of pendingMerge.values()) total += Number(p.ukuranByte) || 0;
+  return total;
+}
+function ambilPendingMerge(kunci, kini = Date.now()) {
+  bersihkanPendingMerge(kini);
+  return pendingMerge.get(kunci) || null;
 }
 
 async function prosesDokumen(sock, msg, log = console.log, deps = {}) {
@@ -105,7 +119,7 @@ async function prosesDokumen(sock, msg, log = console.log, deps = {}) {
     if (cmd.perintah === 'img2pdf') {
       const media = mediaDariPesan(mc);
       if (!media || media.jenis !== 'image') { await balas('Balas/kirim *foto* dengan caption *.img2pdf* — foto diubah jadi PDF.'); return true; }
-      const buf = await streamKeBuffer(await unduh(media.node, media.tipeDownload));
+      const buf = await streamKeBuffer(await unduh(media.node, media.tipeDownload), 25 * 1024 * 1024);
       if (!buf.length) throw new Error('unduhan foto kosong');
       if (buf.length > 25 * 1024 * 1024) { await balas('❌ Foto terlalu besar (maks 25 MB).'); return true; }
       const fileIn = path.join(dirTemp(), id + '_img.jpg');
@@ -123,6 +137,7 @@ async function prosesDokumen(sock, msg, log = console.log, deps = {}) {
     if (cmd.perintah === 'mergepdf') {
       const kunci = kunciDokumen(msg);
       const kini = Date.now();
+      bersihkanPendingMerge(kini);
       const doc = dokumenPdfDariPesan(mc);
       if (!cmd.selesai) {
         if (!doc) {
@@ -130,14 +145,29 @@ async function prosesDokumen(sock, msg, log = console.log, deps = {}) {
           await balas('📑 *Gabung PDF:* kirim/balas file PDF satu per satu dengan caption *.mergepdf* (sekarang terkumpul ' + (ada ? ada.berkas.length : 0) + ' file), lalu akhiri dengan *.mergepdf selesai*. Berlaku 10 menit.');
           return true;
         }
-        const buf = await streamKeBuffer(await unduh(doc.node, 'document'));
+        const pendAda = ambilPendingMerge(kunci, kini);
+        if (pendAda && pendAda.berkas.length >= MERGE_MAKS_BERKAS_PER_PENGGUNA) {
+          await balas('❌ Maksimal ' + MERGE_MAKS_BERKAS_PER_PENGGUNA + ' PDF per sesi gabung. Akhiri dengan *.mergepdf selesai* atau tunggu sesi kedaluwarsa.');
+          return true;
+        }
+        if (!pendAda && pendingMerge.size >= MERGE_MAKS_PENGGUNA) {
+          await balas('❌ Antrean gabung PDF sedang penuh. Coba lagi setelah sesi lama selesai/kedaluwarsa.');
+          return true;
+        }
+        const buf = await streamKeBuffer(await unduh(doc.node, 'document'), 50 * 1024 * 1024);
         if (!buf.length) throw new Error('unduhan PDF kosong');
-        if (buf.length > 50 * 1024 * 1024) { await balas('❌ PDF terlalu besar (maks 50 MB per file).'); return true; }
+        const ukuranPengguna = Number(pendAda?.ukuranByte) || 0;
+        const ukuranGlobal = ukuranPendingMergeGlobal();
+        if (ukuranPengguna + buf.length > MERGE_MAKS_BYTE_PER_PENGGUNA || ukuranGlobal + buf.length > MERGE_MAKS_BYTE_GLOBAL) {
+          await balas('❌ Batas penyimpanan sementara gabung PDF tercapai (maks 100 MB per pengguna dan 256 MB total). Akhiri sesi yang ada atau coba lagi nanti.');
+          return true;
+        }
         const filePdf = path.join(dirTemp(), id + '_bagian.pdf');
         fs.writeFileSync(filePdf, buf);
-        let pend = ambilPendingMerge(kunci, kini);
-        if (!pend) { pend = { berkas: [], kedaluwarsa: kini + MERGE_TTL_MS }; pendingMerge.set(kunci, pend); }
+        let pend = pendAda;
+        if (!pend) { pend = { berkas: [], ukuranByte: 0, kedaluwarsa: kini + MERGE_TTL_MS }; pendingMerge.set(kunci, pend); }
         pend.berkas.push(filePdf);
+        pend.ukuranByte += buf.length;
         pend.kedaluwarsa = kini + MERGE_TTL_MS;
         await balas('📑 PDF ke-' + pend.berkas.length + ' *' + doc.nama + '* ditambahkan.\nLanjut kirim PDF lain dengan *.mergepdf*, atau akhiri: *.mergepdf selesai*');
         return true;
@@ -147,7 +177,7 @@ async function prosesDokumen(sock, msg, log = console.log, deps = {}) {
       const daftar = pend ? [...pend.berkas] : [];
       let fileTerakhir = null;
       if (doc) {
-        const buf = await streamKeBuffer(await unduh(doc.node, 'document'));
+        const buf = await streamKeBuffer(await unduh(doc.node, 'document'), 50 * 1024 * 1024);
         if (!buf.length) throw new Error('unduhan PDF kosong');
         fileTerakhir = path.join(dirTemp(), id + '_terakhir.pdf');
         fs.writeFileSync(fileTerakhir, buf);
@@ -180,7 +210,7 @@ async function prosesDokumen(sock, msg, log = console.log, deps = {}) {
         await balas('❌ Kompresi PDF butuh *ghostscript* (`gs`) di server. Install: *sudo apt install -y ghostscript*, lalu coba lagi. (Kompresi video tanpa gs: balas video dengan *.kompres*)');
         return true;
       }
-      const buf = await streamKeBuffer(await unduh(doc.node, 'document'));
+      const buf = await streamKeBuffer(await unduh(doc.node, 'document'), 50 * 1024 * 1024);
       if (!buf.length) throw new Error('unduhan PDF kosong');
       const fileIn = path.join(dirTemp(), id + '_in.pdf');
       const fileOut = path.join(dirTemp(), id + '_kecil.pdf');
@@ -199,7 +229,7 @@ async function prosesDokumen(sock, msg, log = console.log, deps = {}) {
     if (cmd.perintah === 'kompres') {
       const sumber = sumberMediaDariPesan(mc);
       if (!sumber || sumber.jenis !== 'video') { await balas('Balas/kirim *video* dengan caption *.kompres* — video dikecilkan (640p, CRF 32).'); return true; }
-      const buf = await streamKeBuffer(await unduh(sumber.node, sumber.tipeDownload));
+      const buf = await streamKeBuffer(await unduh(sumber.node, sumber.tipeDownload), 100 * 1024 * 1024);
       if (!buf.length) throw new Error('unduhan video kosong');
       if (buf.length > 100 * 1024 * 1024) { await balas('❌ Video terlalu besar (maks 100 MB).'); return true; }
       const fileIn = path.join(dirTemp(), id + '_vin.mp4');

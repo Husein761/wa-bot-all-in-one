@@ -1841,9 +1841,17 @@ async function muatSemuaPanelBaru() {
 
 
 muatStatus(); muatQr(); muatJadwal(); muatSemuaPanelBaru();
-setInterval(muatStatus, 15000);
-setInterval(muatQr, 30000);
-setInterval(muatSpamStatus, 5000);
+// Hemat CPU/network: polling berhenti saat tab dashboard tidak terlihat.
+function pollSaatTerlihat(fn, ms) {
+  setInterval(function() { if (!document.hidden) fn(); }, ms);
+}
+pollSaatTerlihat(muatStatus, 15000);
+pollSaatTerlihat(muatQr, 30000);
+pollSaatTerlihat(muatSpamStatus, 5000);
+document.addEventListener('visibilitychange', function() {
+  if (document.hidden) return;
+  muatStatus(); muatQr(); muatSpamStatus();
+});
 </script>
 </body></html>`;
 }
@@ -1897,9 +1905,31 @@ function teksRes(res, status, teks) {
   return res.end(teks);
 }
 
+// Port dashboard: WA_DASHBOARD_PORT, lalu PORT/SERVER_PORT yang umum diisi
+// otomatis oleh panel Docker (KiosPanel/Pterodactyl/Railway), default 3000.
+function portDashboardDariEnv(env = process.env) {
+  const baca = (v) => {
+    if (v === undefined || v === null || String(v).trim() === '') return null;
+    const teks = String(v).trim();
+    if (!/^\d+$/.test(teks)) return null;
+    const n = Number(teks);
+    return Number.isSafeInteger(n) && n >= 0 && n <= 65535 ? n : null;
+  };
+  return baca(env.WA_DASHBOARD_PORT) ?? baca(env.PORT) ?? baca(env.SERVER_PORT) ?? 3000;
+}
+
+// Host dashboard: eksplisit WA_DASHBOARD_HOST menang. Tanpa itu, bila token
+// diisi bind ke 0.0.0.0 (siap diakses domain/port publik panel); tanpa token
+// tetap lokal 127.0.0.1 agar aman.
+function hostDashboardDariEnv(env = process.env) {
+  const h = String(env.WA_DASHBOARD_HOST || '').trim();
+  if (h) return h;
+  return String(env.WA_DASHBOARD_TOKEN || '').trim() ? '0.0.0.0' : '127.0.0.1';
+}
+
 async function buatServerDashboard(opsi = {}) {
-  const host = opsi.host || process.env.WA_DASHBOARD_HOST || '127.0.0.1';
-  const port = opsi.port !== undefined ? opsi.port : (parseInt(process.env.WA_DASHBOARD_PORT || '3000', 10) || 3000);
+  const host = opsi.host || hostDashboardDariEnv(process.env);
+  const port = opsi.port !== undefined ? opsi.port : portDashboardDariEnv(process.env);
   const token = opsi.token !== undefined ? opsi.token : String(process.env.WA_DASHBOARD_TOKEN || '').trim();
   const getState = opsi.getState || (() => ({}));
   const log = opsi.log || console.log;
@@ -2765,11 +2795,15 @@ async function buatServerDashboard(opsi = {}) {
     server.listen(port, host, resolve);
   });
   const alamat = server.address();
-  return { server, host: alamat.address, port: alamat.port, url: 'http://' + (host === '0.0.0.0' ? 'localhost' : host) + ':' + alamat.port + '/' };
+  const hostTampil = ['0.0.0.0', '::'].includes(String(host).trim())
+    ? 'localhost'
+    : (String(host).includes(':') ? '[' + host + ']' : String(host));
+  return { server, host: alamat.address, port: alamat.port, url: 'http://' + hostTampil + ':' + alamat.port + '/' };
 }
 
 module.exports = {
   buatServerDashboard, halamanDashboard, tokenValid, escHtml,
+  portDashboardDariEnv, hostDashboardDariEnv,
   daftarGrupDashboard, ambilGrupDashboard, ringkasGrup,
   validasiUpdateGrup, FIELD_BOOLEAN_GRUP, LABEL_FIELD_GRUP,
   tokenSama, asalLintasOrigin, jidGrupValid

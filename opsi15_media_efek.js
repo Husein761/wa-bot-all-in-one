@@ -209,7 +209,7 @@ async function prosesMediaEfek(sock, msg, log = console.log, deps = {}) {
         return true;
       }
       if (media.animasi) { await balas('❌ Foto animasi/GIF tidak didukung untuk perintah ini — kirim foto statis (JPG/PNG).'); return true; }
-      const buf = await streamKeBuffer(await unduh(media.node, media.tipeDownload));
+      const buf = await streamKeBuffer(await unduh(media.node, media.tipeDownload), 25 * 1024 * 1024);
       if (!buf.length) throw new Error('unduhan foto kosong');
       if (buf.length > 25 * 1024 * 1024) { await balas('❌ Foto terlalu besar (maks 25 MB).'); return true; }
       const extIn = ekstensiDariMime(media.node.mimetype, '.jpg');
@@ -264,7 +264,7 @@ async function prosesMediaEfek(sock, msg, log = console.log, deps = {}) {
       await balas('Balas/kirim *audio/video* dengan caption: *!nightcore* / *!bass* / *!chipmunk* — audionya diolah dengan efek tersebut.');
       return true;
     }
-    const buf = await streamKeBuffer(await unduh(sumber.node, sumber.tipeDownload));
+    const buf = await streamKeBuffer(await unduh(sumber.node, sumber.tipeDownload), 25 * 1024 * 1024);
     if (!buf.length) throw new Error('unduhan audio kosong');
     if (buf.length > 25 * 1024 * 1024) { await balas('❌ Media terlalu besar (maks 25 MB).'); return true; }
     const extIn = ekstensiDariMime(sumber.node.mimetype, sumber.jenis === 'video' ? '.mp4' : '.mp3');

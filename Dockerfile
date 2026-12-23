@@ -7,10 +7,10 @@
 #     -v ./backup:/app/backup \
 #     -e WA_RATE_LIMIT_MS=4000 \
 #     wa-bot-terminal
-# Login QR/pairing tampil di log: docker logs -f wa-bot-terminal
-# Catatan: menu interaktif terminal (pilihan menu 1-10/11) dirancang untuk
-# TTY lokal; di Docker bot tetap login & melayani chat WA, tapi menu CLI
-# tidak bisa dipakai tanpa TTY — jalankan dengan -it bila perlu menu itu.
+# Login QR otomatis tampil di log pada mode non-TTY: docker logs -f wa-bot-terminal
+# Menu CLI interaktif memerlukan TTY (-it); tanpa TTY bot tetap hidup setelah
+# stdin EOF dan dashboard bisa diakses melalui port publik yang dikonfigurasi.
+# Untuk dashboard publik set WA_DASHBOARD_TOKEN + WA_DASHBOARD_PORT (atau PORT).
 FROM node:20-bookworm-slim
 
 # ffmpeg wajib (stiker + video lirik); yt-dlp opsional untuk downloader

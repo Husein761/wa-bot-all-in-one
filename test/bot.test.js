@@ -10,7 +10,7 @@ process.env.WA_GROUPS_CONFIG = path.join(os.tmpdir(), 'wa-bot-test-groups-' + pr
 process.env.WA_RATE_LIMIT_MS = '0';
 try { fs.unlinkSync(process.env.WA_GROUPS_CONFIG); } catch (_) {}
 
-const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, hasilSaringBadMac, resetPeringatanBadMac, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, pengirimAdalahOwner, jidOwner, peranPengguna, punyaAksesPremium, normJid, nomorDariJid, tanggalYmdValid, ambilHttp, kunciPenggunaDariPesan, renderQrBraille } = require('../util');
+const { normalisasiNomor, jidDariTarget, spinTeks, logLibsignalRutin, hasilSaringBadMac, resetPeringatanBadMac, pasangAntrianLogPrompt, kandidatDirSesi, tentukanDirSesi, dirSesiEfektif, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, cobaAmbilGiliran, resetRateLimit, jedaRateLimitMs, ambilStatistik, resetStatistik, catatStatistik, streamKeBuffer, pengirimAdalahOwner, jidOwner, peranPengguna, punyaAksesPremium, normJid, nomorDariJid, tanggalYmdValid, ambilHttp, kunciPenggunaDariPesan, renderQrBraille } = require('../util');
 const { uraiEnv, muatEnv } = require('../env');
 const { kirimPesanAman } = require('../opsi1_pesan');
 const { hitungMatematika, konversiSatuan, encodeBase64, decodeBase64, getFakta, prosesJarvis } = require('../opsi4_jarvis');
@@ -26,7 +26,7 @@ const { uraiPerintahAI, jawabAI, jawabAIGambar, panggilGemini, panggilOpenAI, pa
 const { prosesRPG, catatXPChat, ambilProgres, simpanProgres, levelDariXP, xpMinimumLevel, pangkatDariLevel, putarSlot, xpTerakhirDiberi } = require('../opsi17_rpg');
 const { prosesDokumen, uraiPerintahDokumen, pendingMerge } = require('../opsi18_dokumen');
 const { perluRestart, tandaiRestartDiminta, periksaKesehatan, _catatanSesi } = require('../opsi19_monitor');
-const { buatServerDashboard, validasiUpdateGrup, tokenSama } = require('../dashboard');
+const { buatServerDashboard, validasiUpdateGrup, tokenSama, portDashboardDariEnv, hostDashboardDariEnv } = require('../dashboard');
 const { prosesOsint, jalankanScanOsint, formatHasilOsint, uraiPerintahOsint, validasiUsername, validasiEmail, _resetCacheDeteksi, scanBawaanOsint, scanEmailBawaan, PLATFORM_OSINT_BUILTIN, cekUserScanner } = require('../opsi20_osint');
 const { prosesGames, prosesSebutanAFK, uraiDurasiRemind, ambilJadwalSalat, teksJadwalSalat, soalMath, acakKata, statusAFK, gameAktif, daftarRemind, ambilAFK, buatRemind } = require('../opsi14_games');
 const { uraiMeme, uraiEfekAudio, bangunFilterMeme, bungkusTeksMeme, uraiBrat, uraiQC, bangunFilterBrat, bangunFilterQC } = require('../opsi15_media_efek');
@@ -2426,4 +2426,57 @@ test('tui aplikasi: menggambar QR Braille berwarna tetap satu blok tanpa terbung
   const { bungkusLog } = require('../tui_aplikasi');
   const qr = renderQrBraille('2@contoh-qr-login', { ansi: true });
   assert.deepEqual(bungkusLog(qr, 40), qr.split('\n'));
+});
+
+
+test('util sesi: WA_SESSION_DIR, fallback HOME gagal, dan path eksplisit gagal jelas', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-session-path-'));
+  try {
+    const homeBukanFolder = path.join(root, 'home-file');
+    fs.writeFileSync(homeBukanFolder, 'x');
+    const dipilih = tentukanDirSesi({ homeDir: homeBukanFolder, rootDir: path.join(root, 'project'), tmpDir: path.join(root, 'tmp') });
+    assert.equal(dipilih, path.join(root, 'project', 'wa-sesi-pribadi'));
+    assert.equal(fs.statSync(dipilih).isDirectory(), true);
+
+    const envLama = process.env.WA_SESSION_DIR;
+    process.env.WA_SESSION_DIR = path.join(root, 'env-sessions');
+    try {
+      assert.equal(dirSesiEfektif(), path.join(root, 'env-sessions'));
+      assert.deepEqual(kandidatDirSesi({ homeDir: path.join(root, 'home'), rootDir: path.join(root, 'project'), abaikanEnv: true }).slice(0, 1), [path.join(root, 'home', 'wa-sesi-pribadi')]);
+    } finally {
+      if (envLama === undefined) delete process.env.WA_SESSION_DIR;
+      else process.env.WA_SESSION_DIR = envLama;
+    }
+
+    const file = path.join(root, 'not-a-dir');
+    fs.writeFileSync(file, 'x');
+    assert.throws(() => tentukanDirSesi({ dir: file }), /WA_SESSION_DIR tidak bisa ditulis/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('util stream: tolak media melewati batas sebelum menggabungkan seluruh buffer', async () => {
+  let potonganDibaca = 0;
+  async function* potongan() {
+    potonganDibaca++;
+    yield Buffer.alloc(1024 * 1024);
+    potonganDibaca++;
+    yield Buffer.alloc(1024 * 1024);
+    potonganDibaca++;
+    yield Buffer.alloc(1);
+  }
+  await assert.rejects(streamKeBuffer(potongan(), 1024 * 1024), /melebihi batas ukuran yang diizinkan/);
+  assert.equal(potonganDibaca, 2, 'stream dihentikan ketika chunk kedua melewati batas');
+});
+
+
+test('dashboard env: prioritas WA_DASHBOARD_PORT, fallback PORT/SERVER_PORT, host publik mensyaratkan token', () => {
+  assert.equal(portDashboardDariEnv({ WA_DASHBOARD_PORT: '3210', PORT: '4567' }), 3210);
+  assert.equal(portDashboardDariEnv({ WA_DASHBOARD_PORT: 'invalid', PORT: '4567' }), 4567);
+  assert.equal(portDashboardDariEnv({ SERVER_PORT: '5678' }), 5678);
+  assert.equal(portDashboardDariEnv({ PORT: '70000' }), 3000);
+  assert.equal(hostDashboardDariEnv({}), '127.0.0.1');
+  assert.equal(hostDashboardDariEnv({ WA_DASHBOARD_TOKEN: 'secret' }), '0.0.0.0');
+  assert.equal(hostDashboardDariEnv({ WA_DASHBOARD_HOST: '127.0.0.1', WA_DASHBOARD_TOKEN: 'secret' }), '127.0.0.1');
 });

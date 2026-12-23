@@ -12,8 +12,11 @@ const NAMA_COOKIE_SESI = 'wa_web_sesi';
 const TTL_SESI_MS = 12 * 60 * 60 * 1000;
 const MAKS_BODY_WEB_BYTE = 64 * 1024;
 const MAKS_PESAN_WEB = 4096;
-const MAKS_PESAN_PER_CHAT = 300;
-const MAKS_CHAT = 300;
+// Batas memori Web WA untuk paket kecil: maksimum 40 juta karakter teks
+// (100 chat × 100 pesan × 4.000); UTF-16 terburuk sekitar 80 MB + overhead.
+const MAKS_PESAN_PER_CHAT = 100;
+const MAKS_CHAT = 100;
+const MAKS_PANJANG_PESAN = 4000;
 
 function escHtml(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -215,6 +218,7 @@ function buatTokoChatWa(opsi = {}) {
         let tertuaJid = null;
         let tertuaWaktu = Infinity;
         for (const [k, c] of chats) {
+          if (k === jid) continue;
           const w = c.waktu || 0;
           if (w < tertuaWaktu || (w === tertuaWaktu && k !== jid)) { tertuaWaktu = w; tertuaJid = k; }
         }
@@ -252,7 +256,7 @@ function buatTokoChatWa(opsi = {}) {
       dariSaya: Boolean(data.dariSaya),
       pengirim: data.pengirim ? String(data.pengirim) : null,
       pengirimNama: data.pengirimNama ? String(data.pengirimNama).slice(0, 120) : null,
-      teks: teks.slice(0, 10000),
+      teks: teks.slice(0, MAKS_PANJANG_PESAN),
       waktu: Number(data.waktu) || Date.now(),
       jenis: data.jenis || 'teks'
     };

@@ -11,7 +11,7 @@
 // jalankan bot seperti biasa.
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
+const { dirSesiEfektif } = require('./util');
 
 // --- CRC32 (tabel standar IEEE) ---------------------------------------------
 const TABEL_CRC32 = (() => {
@@ -115,7 +115,7 @@ function stempelWaktu(d = new Date()) {
 // Buat berkas backup zip ke dirKeluar (default: folder backup/ di proyek).
 // Mengembalikan { filePath, ukuranByte, jumlahBerkas }.
 async function buatBackup(opsi = {}) {
-  const dirSesi = opsi.dirSesi || path.join(os.homedir(), 'wa-sesi-pribadi');
+  const dirSesi = opsi.dirSesi || dirSesiEfektif();
   const fileConfig = opsi.fileConfig || path.join(__dirname, 'groups_config.json');
   const fileEnv = opsi.fileEnv !== undefined ? opsi.fileEnv : path.join(__dirname, '.env');
   const dirKeluar = opsi.dirKeluar || path.join(__dirname, 'backup');

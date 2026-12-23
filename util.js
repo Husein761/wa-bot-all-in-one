@@ -1,6 +1,7 @@
 // Utilitas bersama semua opsi: normalisasi nomor, spin teks, stream, id unik.
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const http = require('http');
 const https = require('https');
 const { execFile } = require('child_process');
@@ -71,10 +72,21 @@ function spinTeks(teks) {
   return out;
 }
 
-async function streamKeBuffer(stream) {
+async function streamKeBuffer(stream, maksByte = Infinity) {
+  const batas = Number(maksByte);
+  if (!(batas > 0) && batas !== Infinity) throw new TypeError('maksByte harus lebih besar dari 0');
   const chunks = [];
-  for await (const c of stream) chunks.push(c);
-  return Buffer.concat(chunks);
+  let total = 0;
+  for await (const c of stream) {
+    const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+    total += buf.length;
+    if (total > batas) {
+      const mb = Number.isFinite(batas) ? Math.max(1, Math.ceil(batas / 1048576)) : 0;
+      throw new Error('unduhan media melebihi batas ukuran yang diizinkan' + (mb ? ' (maks ' + mb + ' MB)' : ''));
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks, total);
 }
 
 function idUnik() {
@@ -190,6 +202,73 @@ function pasangAntrianLogPrompt(promptAktif, opsi = {}) {
     antrean.length = 0;
   };
   return { flush, lepas };
+}
+
+// --- Folder sesi WhatsApp ----------------------------------------------------
+// Default lama: ~/wa-sesi-pribadi. Di panel Docker (KiosPanel) HOME bisa
+// read-only atau berbeda dari volume persisten, jadi WA_SESSION_DIR didahulukan
+// dan bila folder default tidak bisa ditulis bot mencoba folder proyek lalu
+// tmpdir agar tidak gagal start. Semua modul memakai resolver yang sama.
+function buatDirTertulis(dir) {
+  const abs = path.resolve(String(dir || ''));
+  if (!dir) throw new Error('path kosong');
+  fs.mkdirSync(abs, { recursive: true });
+  fs.accessSync(abs, fs.constants.W_OK);
+  return abs;
+}
+
+function kandidatDirSesi(opsi = {}) {
+  const opts = typeof opsi === 'string' ? { dir: opsi } : (opsi || {});
+  const daftar = [];
+  const tambah = (p) => {
+    if (p === undefined || p === null || String(p).trim() === '') return;
+    const abs = path.resolve(String(p));
+    if (!daftar.includes(abs)) daftar.push(abs);
+  };
+  if (opts.dir) tambah(opts.dir);
+  if (!opts.abaikanEnv) tambah(process.env.WA_SESSION_DIR);
+  const home = opts.homeDir !== undefined
+    ? opts.homeDir
+    : (() => { try { return os.homedir(); } catch (_) { return ''; } })();
+  if (home) tambah(path.join(home, 'wa-sesi-pribadi'));
+  tambah(path.join(opts.rootDir !== undefined ? opts.rootDir : __dirname, 'wa-sesi-pribadi'));
+  tambah(path.join(opts.tmpDir !== undefined ? opts.tmpDir : os.tmpdir(), 'wa-sesi-pribadi'));
+  return daftar;
+}
+
+// Pilih & pastikan folder sesi bisa ditulis. WA_SESSION_DIR eksplisit yang
+// gagal ditulis melempar error (jangan diam-diam pindah agar sesi tidak
+// hilang saat redeploy); kandidat default boleh jatuh ke folder berikutnya.
+function tentukanDirSesi(opsi = {}) {
+  const opts = typeof opsi === 'string' ? { dir: opsi } : (opsi || {});
+  const eksplisit = String(opts.dir || (!opts.abaikanEnv ? (process.env.WA_SESSION_DIR || '') : '')).trim();
+  if (eksplisit) {
+    try { return buatDirTertulis(eksplisit); }
+    catch (e) { throw new Error('Folder sesi WA_SESSION_DIR tidak bisa ditulis (' + path.resolve(eksplisit) + '): ' + e.message); }
+  }
+  const kandidat = kandidatDirSesi(opts);
+  let galatTerakhir = null;
+  for (const dir of kandidat) {
+    try {
+      buatDirTertulis(dir);
+      if (typeof opts.onFallback === 'function' && kandidat[0] && dir !== kandidat[0]) opts.onFallback(dir, kandidat[0]);
+      return dir;
+    } catch (e) { galatTerakhir = e; }
+  }
+  throw new Error('Tidak ada folder sesi yang bisa ditulis (dicoba: ' + kandidat.join(', ') + ')' + (galatTerakhir ? ': ' + galatTerakhir.message : ''));
+}
+
+// Untuk diagnostik (tanpa membuat folder): pilih kandidat yang sudah ada,
+// atau kandidat default pertama bila belum ada satu pun.
+function dirSesiEfektif(opsi = {}) {
+  const opts = typeof opsi === 'string' ? { dir: opsi } : (opsi || {});
+  const eksplisit = String(opts.dir || (!opts.abaikanEnv ? (process.env.WA_SESSION_DIR || '') : '')).trim();
+  if (eksplisit) return path.resolve(eksplisit);
+  const kandidat = kandidatDirSesi(opts);
+  for (const dir of kandidat) {
+    try { if (fs.existsSync(dir)) return dir; } catch (_) {}
+  }
+  return kandidat[0] || path.join(os.tmpdir(), 'wa-sesi-pribadi');
 }
 
 // Nama-nama subfolder akun di dirSesi (folder lain/file diabaikan), urut nama.
@@ -468,4 +547,4 @@ function renderQrBraille(teks, opsi = {}) {
   return baris.join('\n');
 }
 
-module.exports = { normalisasiNomor, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, hasilSaringBadMac, resetPeringatanBadMac, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner, daftarModerator, nomorPengirim, peranPengguna, punyaAksesPremium, normJid, nomorDariJid, tanggalYmdValid, ambilHttp, jalankanBinary, probeBinary, renderQrBraille };
+module.exports = { normalisasiNomor, kandidatDirSesi, tentukanDirSesi, dirSesiEfektif, jidDariTarget, spinTeks, streamKeBuffer, idUnik, escapeRegExp, tunggu, logLibsignalRutin, hasilSaringBadMac, resetPeringatanBadMac, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, jedaRateLimitMs, kunciPenggunaDariPesan, cobaAmbilGiliran, resetRateLimit, pesanCooldown, catatStatistik, ambilStatistik, resetStatistik, nomorOwner, jidOwner, pengirimAdalahOwner, daftarModerator, nomorPengirim, peranPengguna, punyaAksesPremium, normJid, nomorDariJid, tanggalYmdValid, ambilHttp, jalankanBinary, probeBinary, renderQrBraille };

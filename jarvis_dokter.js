@@ -5,7 +5,7 @@
 // menjalankan perbaikan aman yang bisa diotomatiskan. Tanpa dependensi baru.
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
+const { dirSesiEfektif } = require('./util');
 const { execFile } = require('child_process');
 
 const ROOT = __dirname;
@@ -14,7 +14,7 @@ function cfgPathGrup() {
   return process.env.WA_GROUPS_CONFIG || path.join(ROOT, 'groups_config.json');
 }
 function dirSesi() {
-  return process.env.WA_SESSION_DIR || path.join(os.homedir(), 'wa-sesi-pribadi');
+  return dirSesiEfektif();
 }
 
 // Jalankan perintah eksternal tanpa shell (argumen array, aman dari injeksi).

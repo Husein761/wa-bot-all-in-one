@@ -579,7 +579,7 @@ function probeAdaAudioFile(file) {
 }
 
 async function unduhTeksDokumen(node, unduh) {
-  const buf = await streamKeBuffer(await unduh(node, 'document'));
+  const buf = await streamKeBuffer(await unduh(node, 'document'), 2 * 1024 * 1024);
   if (!buf.length) throw new Error('file lirik kosong (0 byte)');
   if (buf.length > 2 * 1024 * 1024) throw new Error('file lirik terlalu besar (maks 2 MB)');
   return buf.toString('utf8');
@@ -702,7 +702,7 @@ async function prosesVideoLirik(sock, msg, log = console.log, deps = {}) {
     } else {
       await balas('🎬 Menerima media, membuat video lirik *' + judul + '*… (render 1080×1920 bisa beberapa menit)');
     }
-    const buf = await streamKeBuffer(await unduh(audio.node, audio.tipeDownload));
+    const buf = await streamKeBuffer(await unduh(audio.node, audio.tipeDownload), 25 * 1024 * 1024);
     if (!buf.length) throw new Error('unduhan media kosong (0 byte)');
     if (buf.length > 25 * 1024 * 1024) throw new Error('media terlalu besar setelah diunduh (' + buf.length + ' byte)');
     fs.writeFileSync(pathAudio, buf);

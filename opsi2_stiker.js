@@ -256,7 +256,7 @@ async function prosesStiker(sock, msg, log = console.log, deps = {}) {
   }
 
   try {
-    const buf = await streamKeBuffer(await downloadContentFromMessage(media.node, media.tipeDownload));
+    const buf = await streamKeBuffer(await downloadContentFromMessage(media.node, media.tipeDownload), 25 * 1024 * 1024);
     if (!buf.length) throw new Error('media kosong (0 byte)');
     if (buf.length > 25 * 1024 * 1024) throw new Error('media terlalu besar setelah diunduh (' + buf.length + ' byte)');
     const ext = ekstensiInput(media);

@@ -205,7 +205,7 @@ async function ambilGambarDariPesan(mc, deps = {}) {
   const media = mediaDariPesan(mc);
   if (!media || media.jenis !== 'image') return null;
   const unduh = deps.unduhMedia || downloadContentFromMessage;
-  const buf = await streamKeBuffer(await unduh(media.node, media.tipeDownload));
+  const buf = await streamKeBuffer(await unduh(media.node, media.tipeDownload), 25 * 1024 * 1024);
   if (!buf.length) throw new Error('unduhan gambar kosong');
   if (buf.length > 10 * 1024 * 1024) throw new Error('gambar terlalu besar (maks 10 MB)');
   return { buffer: buf, mimeType: String(media.node.mimetype || 'image/jpeg').split(';')[0] };
@@ -301,7 +301,7 @@ async function prosesTranskrip(sock, msg, log = console.log, deps = {}, _teks = 
   try {
     await balas('🎧 Mentranskrip suara (whisper, bisa beberapa menit untuk audio panjang)…');
     const unduh = deps.unduhMedia || downloadContentFromMessage;
-    const buf = await streamKeBuffer(await unduh(sumber.node, sumber.tipeDownload));
+    const buf = await streamKeBuffer(await unduh(sumber.node, sumber.tipeDownload), 25 * 1024 * 1024);
     if (!buf.length) throw new Error('unduhan audio kosong');
     if (buf.length > 25 * 1024 * 1024) { await balas('❌ Audio terlalu besar (maks 25 MB).'); return true; }
     fs.writeFileSync(fileIn, buf);

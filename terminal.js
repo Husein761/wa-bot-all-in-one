@@ -31,7 +31,7 @@ const { buatTokoChatWa } = require('./web_wa');
 const { jalankanMonitor } = require('./opsi19_monitor');
 const { execFile } = require('child_process');
 const { cekUserScanner, jalankanScanOsint, formatHasilOsint, validasiUsername, validasiEmail, TEKS_TANPA_SCANNER } = require('./opsi20_osint');
-const { normalisasiNomor, normJid, jidDariTarget, spinTeks, pasangFilterLogLibsignal, pasangAntrianLogPrompt, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, ambilStatistik, ambilHttp, tanggalYmdValid, renderQrBraille } = require('./util');
+const { normalisasiNomor, normJid, jidDariTarget, spinTeks, pasangFilterLogLibsignal, pasangAntrianLogPrompt, tentukanDirSesi, daftarAkunSesi, hapusAkunSesi, sesiSudahLogin, sudahTerhubungWA, ambilStatistik, ambilHttp, tanggalYmdValid, renderQrBraille } = require('./util');
 
 // Redam log rutin libsignal ("Closing session" per sesi Signal) yang mengotori terminal.
 pasangFilterLogLibsignal();
@@ -43,6 +43,12 @@ let jarvisKonfirmasiAktif = false;
 let tuiAktif = false;
 let pemulihTui = null;
 let penangkapLogTui = null;
+// Panel Docker (KiosPanel/Pterodactyl/PM2 non-TTY) menjalankan bot tanpa TTY
+// interaktif dan stdin bisa langsung EOF. Dalam mode ini bot:
+//  - tidak menunggu prompt akun/metode login (auto QR / WA_BOT_METODE),
+//  - tidak exit saat stdin EOF (hanya berhenti lewat SIGTERM/SIGINT/menu 0),
+//  - tetap menerima baris perintah via stdin bila panel menyediakannya.
+const modeHeadless = process.env.WA_BOT_HEADLESS === '1' || !process.stdin.isTTY;
 // Antrian baris manual: rl.question membuang baris yang tiba di antara dua prompt
 // (mis. saat input dipipe sekaligus). Di sini baris di-buffer sampai ditanya.
 const antrianBaris = [];
@@ -73,6 +79,16 @@ function pasangRl() {
     promptAktif = false;
     antrianLogPrompt.flush();
     if (tuiAktif) return;
+    // Headless/panel: EOF stdin BUKAN alasan mematikan bot 24 jam. Selesaikan
+    // prompt yang sedang menunggu dengan baris kosong agar loop menu berhenti
+    // rapi; proses tetap hidup selama soket WA/dashboard berjalan.
+    if (modeHeadless) {
+      while (antrianPenanya.length) {
+        const jawab = antrianPenanya.shift();
+        try { jawab(''); } catch (_) {}
+      }
+      return;
+    }
     // Jangan potong aksi async yang sedang berjalan bila masih ada baris
     // ter-buffer yang menunggu giliran prompt berikutnya (mis. input dipipe).
     if (!sedangKeluar && !antrianBaris.length) { sedangKeluar = true; process.exit(0); }
@@ -98,13 +114,18 @@ const tanya = (q) => {
     promptAktif = true;
     const jawab = (line) => { promptAktif = false; res(line); };
     if (antrianBaris.length) jawab(antrianBaris.shift());
-    else if (masukanTutup) process.exit(0);
+    else if (masukanTutup) {
+      if (modeHeadless) { promptAktif = false; res(''); }
+      else process.exit(0);
+    }
     else antrianPenanya.push(jawab);
   });
 };
 
-const SESSIONS_DIR = path.join(os.homedir(), 'wa-sesi-pribadi');
-if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true });
+// WA_SESSION_DIR didahulukan; fallback otomatis bila HOME read-only (panel).
+const SESSIONS_DIR = tentukanDirSesi({
+  onFallback: (dipilih, diminta) => console.log('[SESI] ⚠️ Folder sesi ' + diminta + ' tidak bisa ditulis — memakai ' + dipilih + '. Set WA_SESSION_DIR untuk lokasi persisten.')
+});
 
 let sock = null;
 let apiConfig = null;
@@ -136,7 +157,7 @@ let paksaHubungkan = false;
 const tokoChatWa = buatTokoChatWa();
 
 function initTuiAplikasi() {
-  if (!bisaPakaiTuiAplikasi()) {
+  if (modeHeadless || !bisaPakaiTuiAplikasi()) {
     pasangRl();
     return;
   }
@@ -254,7 +275,7 @@ function cetakHeader() {
     console.log(' [9] Opsi 9 : ADB Console — perangkat sendiri via USB/WiFi debugging (lokal terminal)');
     console.log(' [10] Opsi 10: Video Lirik Otomatis (OLED Code 9:16) — audio + LRC/teks -> MP4 (file lokal, tanpa WA)');
     console.log(' [11] Opsi 11: Backup Sesi & Konfigurasi ke .zip (folder backup/)');
-    console.log(' [12] Opsi 12: Web Dashboard (browser) — nyala/matikan http://localhost:3000');
+    console.log(' [12] Opsi 12: Web Dashboard (browser) — nyala/matikan (WA_DASHBOARD_PORT/PORT, default 3000)');
     console.log(' [13] Opsi 13: OSINT Scanner (username/email, 2.500+ platform via user-scanner)');
     console.log(' 🔒 [1] Kirim Pesan, [3] Manajemen Grup, [5] Spam terbuka otomatis');
     console.log('    setelah perangkat terhubung (ONLINE) — pilih [6] untuk menghubungkan.');
@@ -270,7 +291,7 @@ function cetakHeader() {
     console.log(' [9] Opsi 9 : ADB Console — perangkat sendiri via USB/WiFi debugging (lokal terminal)');
     console.log(' [10] Opsi 10: Video Lirik Otomatis (OLED Code 9:16) — audio + LRC/teks -> MP4 (juga via WA: !vl)');
     console.log(' [11] Opsi 11: Backup Sesi & Konfigurasi ke .zip (folder backup/)');
-    console.log(' [12] Opsi 12: Web Dashboard (browser) — nyala/matikan http://localhost:3000');
+    console.log(' [12] Opsi 12: Web Dashboard (browser) — nyala/matikan (WA_DASHBOARD_PORT/PORT, default 3000)');
     console.log(' [13] Opsi 13: OSINT Scanner (username/email, 2.500+ platform via user-scanner)');
   }
   console.log(' [0] Keluar');
@@ -296,6 +317,14 @@ async function pilihAtauBuatAkun() {
   // Mode headless/APK: akun dipilih lewat env WA_BOT_AKUN tanpa prompt.
   if (process.env.WA_BOT_AKUN) return String(process.env.WA_BOT_AKUN).trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'akun_utama';
   const daftarAkun = daftarAkunSesi(SESSIONS_DIR);
+  if (modeHeadless) {
+    if (daftarAkun.length) {
+      console.log('ℹ️ Mode panel/headless: memakai akun sesi pertama [' + daftarAkun[0] + ']' + (daftarAkun.length > 1 ? ' (set WA_BOT_AKUN untuk memilih akun lain)' : '') + '.');
+      return daftarAkun[0];
+    }
+    console.log('ℹ️ Mode panel/headless: membuat akun sesi baru [akun_utama] (set WA_BOT_AKUN untuk nama lain).');
+    return 'akun_utama';
+  }
   if (daftarAkun.length === 1 && !akunAktif) return daftarAkun[0];
 
   console.log('\n====================================================');
@@ -582,7 +611,7 @@ async function menuOpsi4Jarvis() {
   // Di layar penuh aplikasi: J.A.R.V.I.S menjadi mode di dalam bingkai yang sama.
   if (tuiApp) return jalankanJarvisTuiAplikasi();
   // Fallback (non-TTY atau WA_TUI=0): TUI J.A.R.V.I.S mandiri / mode baris.
-  const interaktif = bisaPakaiTuiAplikasi();
+  const interaktif = !modeHeadless && bisaPakaiTuiAplikasi();
   promptAktif = false;
   antrianLogPrompt.flush();
   tuiAktif = interaktif;
@@ -1283,7 +1312,12 @@ async function loopMenu() {
   const genMenu = ++generasiMenu;
   while (menuSudahJalan && genMenu === generasiMenu) {
     cetakHeader();
+    if (modeHeadless && masukanTutup) {
+      console.log('ℹ️ Mode panel/headless: input menu tidak tersedia — bot tetap berjalan, QR login tampil di log, kelola lewat Web Dashboard (/wa).');
+      return;
+    }
     const pilihan = (await tanya('Pilih menu [0-13]: ')).trim();
+    if (modeHeadless && masukanTutup) return;
     const perluSibuk = Boolean(tuiApp) &&
       ['1', '2', '3', '5', '6', '8', '9', '10', '11', '12', '13'].includes(pilihan) &&
       !(!sudahTerhubungWA(statusBot) && ['1', '3', '5'].includes(pilihan));
@@ -1333,8 +1367,11 @@ buatBackup({ dirSesi: SESSIONS_DIR }).then((h) => console.log('[BACKUP] Otomatis
 if (!sudahPasangTimerExpired) {
 sudahPasangTimerExpired = true;
 const pindaiExpired = () => { if (sock && !apiConfig) prosesGrupKedaluwarsa(sock, console.log).catch((e) => console.log('[OPSI 3] Gagal pindai expired:', e.message)); };
-setTimeout(pindaiExpired, 15000);
-setInterval(pindaiExpired, 60 * 60 * 1000);
+setTimeout(pindaiExpired, 15000).unref?.();
+setInterval(pindaiExpired, 60 * 60 * 1000).unref?.();
+// Bersihkan sisa file temp tiap jam agar disk 3 GB panel tidak penuh bila
+// ada operasi yang terputus sebelum sempat menghapus berkasnya.
+setInterval(hapusTempLama, 60 * 60 * 1000).unref?.();
 }
 // Health monitor: jaring pengaman reconnect bila sesi macet (di luar jalur
 // backoff reconnect biasa di connection.update). Hanya menyentuh sesi aktif
@@ -1404,7 +1441,7 @@ perluLoginBaru = !sesiSudahLogin(state.creds);
 // dan paksaHubungkan dari menu [6] langsung masuk alur tautan di bawah.
 const paksa = paksaHubungkan;
 paksaHubungkan = false;
-const envMetode = ['1', '2'].includes(String(process.env.WA_BOT_METODE || '').trim());
+const envMetode = ['1', '2'].includes(String(process.env.WA_BOT_METODE || '').trim()) || modeHeadless;
 if (perluLoginBaru && !metodeLogin && !paksa && !envMetode) {
 statusBot = 'BELUM TERHUBUNG (perangkat belum ditautkan)';
 console.log('\nℹ️ Perangkat akun [' + akunAktif + '] belum terhubung — ditampilkan opsi tanpa WhatsApp.');
@@ -1413,6 +1450,14 @@ loopMenu();
 return;
 }
 if (perluLoginBaru && !metodeLogin) {
+if (modeHeadless) {
+// Headless/panel: jangan menunggu prompt — langsung QR (atau pairing bila
+// WA_BOT_METODE=2 + WA_BOT_PAIRING_NUMBER diisi). QR tampil di log panel.
+metodeLogin = ['1', '2'].includes(String(process.env.WA_BOT_METODE || '').trim())
+? String(process.env.WA_BOT_METODE).trim()
+: '1';
+console.log('\n🔐 Mode panel/headless: login otomatis lewat ' + (metodeLogin === '2' ? 'Pairing Code (WA_BOT_PAIRING_NUMBER)' : 'Scan QR') + ' untuk akun [' + akunAktif + ']. QR/kode tampil di log console panel.');
+} else {
 console.log('\n====================================================');
 console.log('   🔐 TAUTKAN AKUN BARU: ' + akunAktif.toUpperCase());
 console.log('====================================================');
@@ -1425,6 +1470,7 @@ console.log('====================================================');
 metodeLogin = ['1', '2'].includes(String(process.env.WA_BOT_METODE || '').trim())
 ? String(process.env.WA_BOT_METODE).trim()
 : (await tanya('Pilih metode [1, 2, atau 3]: ')).trim();
+}
 if (metodeLogin === '3') {
 const phoneId = (await tanya('Masukkan Phone Number ID (dari Meta Developer) : ')).trim();
 const token = (await tanya('Masukkan Access Token WhatsApp API              : ')).trim();
@@ -1444,10 +1490,11 @@ console.log('\n✅ Kredensial WhatsApp Cloud API berhasil disimpan!');
 loopMenu();
 return;
 } else if (metodeLogin === '2') {
-const inputNo = process.env.WA_BOT_PAIRING_NUMBER || await tanya('Masukkan Nomor WA Bot (awalan 62, contoh 628123456789): ');
+const inputNo = process.env.WA_BOT_PAIRING_NUMBER || (modeHeadless ? '' : await tanya('Masukkan Nomor WA Bot (awalan 62, contoh 628123456789): '));
 nomorPairing = normalisasiNomor(inputNo);
 if (nomorPairing.length < 9 || nomorPairing.length > 15) {
-console.log('⚠️ Nomor pairing tidak valid (' + inputNo.trim() + ') — beralih ke Scan QR Code. Nomor harus 9-15 digit.');
+if (!String(inputNo || '').trim() && modeHeadless) console.log('⚠️ WA_BOT_METODE=2 butuh WA_BOT_PAIRING_NUMBER (628xxx) — beralih ke Scan QR Code.');
+else console.log('⚠️ Nomor pairing tidak valid (' + String(inputNo || '').trim() + ') — beralih ke Scan QR Code. Nomor harus 9-15 digit.');
 nomorPairing = null;
 metodeLogin = '1';
 }
