@@ -163,10 +163,7 @@ adb install -r wa-bot-terminal.apk
 ### Cara pakai pertama kali
 
 1. Buka aplikasi **WA Bot Terminal** → tekan **Mulai Bot**.
-2. Di layar log akan muncul menu opsi tanpa WhatsApp (perangkat belum terhubung). Ketik `6` lalu `4` untuk menghubungkan perangkat, lalu pilih metode login bot di kolom input bawah:
-   - `1` → QR code tampil di log (scan pakai WhatsApp di HP lain), atau
-   - `2` → lalu kirim nomor bot (awalan `62…`) untuk pairing code 8 digit.
-   Setelah terhubung (ONLINE), semua opsi menu terbuka otomatis. (Bila `WA_BOT_METODE=1|2` diset di env, bot langsung menyambung di latar belakang tanpa langkah ini.)
+2. APK berjalan dalam mode headless dan otomatis memilih sesi `akun_utama`; bila belum tertaut, QR langsung muncul di log—scan dengan WhatsApp di HP lain. Jika sesi sudah tertaut, bot menyambung otomatis tanpa QR. Setelah ONLINE, fitur WhatsApp siap dipakai; menu/input aplikasi tetap tersedia untuk operasi lain.
 3. Setelah terhubung, tutup aplikasi — **bot tetap berjalan di latar belakang**. Berhentikan dari tombol **Stop** di aplikasi atau dari notifikasi yang sedang tampil.
 4. **Update ke versi baru cukup install menimpa** file APK baru — sesi WhatsApp & konfigurasi bot tidak hilang.
 
